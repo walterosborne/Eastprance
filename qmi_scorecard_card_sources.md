@@ -120,31 +120,19 @@ The source workbook is normalized before being uploaded to SQL so that the diffe
 
 ## Labor Utilization
 
-The existing labor utilization data comes from a Cognos report and is uploaded to SQL. The report provides monthly labor hours using cost center, labor category, and workforce classifications. QMI calculates direct labor utilization as direct labor hours divided by total labor hours.
+Labor utilization data comes from actual labor hours in DBM. QMI calculates direct labor utilization as direct labor hours divided by total labor hours.
 
-- **`qmi.labor_utilization` (SQL Database: `ecosystem_source`)** — An extract of the Cognos report. The data contains monthly labor hours from January through December.
-
-| Field | Column Name in Table | Description |
-| --- | --- | --- |
-| Labor Category | `Labor Category` | Labor classification used to identify direct, indirect, and other labor. |
-| Monthly Hours | `Jan - Dec` | Monthly labor hours used to calculate labor utilization. |
-
-Labor Category values containing `Labor Direct` are treated as direct, values containing `Labor Indirect` are treated as indirect, and any remaining categories are grouped as `Other`.
-
-## Labor Utilization — New Data
-
-The replacement labor utilization data uses actual labor hours directly from DBM instead of the existing Cognos output. Cost center is used to add Division, Business Unit, and facility information before the data is displayed in QMI.
-
-- **`rpt.rb_Actuals_RM_Load_Table` (SQL Database: `DTO_Business_Management`)** — The labor actuals source. Contains the reporting period, charged cost center, labor category, and entered hours used for the metric.
+- **`rpt.actuals_load_resource_management` (SQL Database: `DTO_Business_Management`)** — The labor actuals source. Contains the reporting period, charged cost center, labor category, and entered hours used for the metric.
 
 | Field | Column Name in Table | Description |
 | --- | --- | --- |
 | Period | `Period` | Reporting month and year associated with the labor hours. |
-| Cost Center | `Cost_Center` | Cost center charged by the labor actual. Used to identify Division, Business Unit, and facility. |
+| Cost Center | `Cost_Center` | Cost center charged by the labor actual. |
+| MyID | `MYID` | Employee identifier used to match labor hours to the roster for the reporting month. |
 | Labor Category | `Labor_Category` | Source labor classification. Values are normalized into direct, indirect, or other labor. |
 | Entered Hours | `Hours` | Actual labor hours summed for labor utilization reporting. |
 
-- **`rpt.rb_load_cost_center_hierarchy` (SQL Database: `DTO_Business_Management`)** — Maps each cost center to Division and Business Unit.
+- **`rpt.cost_center_load_hierarchy` (SQL Database: `DTO_Business_Management`)** — Maps each cost center to Division and Business Unit. The latest hierarchy row provides these values when the monthly roster does not supply them.
 
 | Field | Column Name in Table | Description |
 | --- | --- | --- |
@@ -152,13 +140,41 @@ The replacement labor utilization data uses actual labor hours directly from DBM
 | Division | `LEV03_DESC` | The division associated with the cost center. |
 | Business Unit | `LEV04_DESC` | The business unit associated with the cost center. |
 
-- **`data/costcenterkey.xlsx`** — A hardcoded key between cost centers and facilities, obtained from Rates and Budget. The new labor data joins to this key by cost center to add facility information.
+- **Fiscal month-end roster (Databricks)** — Maps each employee's labor hours to a facility using MyID and reporting month. The roster also supplies Division and Business Unit.
 
 | Field | Column Name in Table | Description |
 | --- | --- | --- |
-| Cost Center | `Cost Center` | Cost center used to join the labor data to a facility. |
-| Facility Address | `Address` | Address associated with the cost center. |
-| City | `City` | City associated with the facility and used as the facility label. |
-| State | `State` | State associated with the facility. |
+| MyID | `myid` | Employee identifier used to join the roster to the labor actuals. |
+| Snapshot Date | `effective_date` | Date of the roster record used to match the labor month. |
+| Sector | `org_structure_lvl2` | Sector associated with the employee. |
+| Division | `org_structure_lvl3` | Division associated with the employee. |
+| Business Unit | `org_structure_lvl4` | Business unit associated with the employee. |
+| City | `work_city` | City associated with the employee and used as the facility label. |
+| State | `work_state_code` | State associated with the facility. |
+| Location Name | `location_name` | Values containing `Telecommuting` are shown as `Remote/Telecommute`. |
 
-The replacement source groups the actual hours by year, month, Division, Business Unit, cost center, and labor category. Labor categories containing `Direct` or `Indirect` are grouped accordingly; unexpected values remain grouped as `Other`.
+For Weapon Systems, if the roster does not provide a facility for the labor month, QMI uses the employee's most recent usable Defense roster location. Labor hours without a facility match are shown as `Unmapped`.
+
+- **`integrated_operations_dev.analytics.templabor1124` (Databricks)** — The table used by the labor utilization card. Contains entered hours grouped by year, month, Division, Business Unit, cost center, facility, state, and labor category. Labor categories are grouped as `Labor Direct`, `Labor Indirect`, or `Other`. All three are included in total labor hours.
+
+## Customer Escapes
+
+Customer escapes data comes from the Quality Data Mart. QMI calculates monthly customer escapes as the sum of reported defective delivered units for software, hardware, and documentation. These counts use the V02 measures, which already include units with significant defects.
+
+- **`QAF_RawData.PMDH_Program_MonthYear_Data_History` (SQL Server: Quality Data Mart)** — Contains the reported counts by program and month. QMI uses level 4 records for the three measures below.
+
+| Field | Column Name in Table | Description |
+| --- | --- | --- |
+| Program | `PMDH_PROG_ID` | Program associated with the reported escapes. |
+| Measure | `PMDH_DATV_ID` | Identifies software (`148`), hardware (`151`), or documentation (`154`) escapes. |
+| Reported Units | `PMDH_Data_Value` | Number of defective delivered units reported for the measure. |
+
+- **`QAF_RawData.MYDT_Month_Year_Date` (SQL Server: Quality Data Mart)** — Maps `PMDH_MYDT_ID` to the reporting month using `MYDT_ID`. QMI uses `MYDT_From_DT` to include records from January 2025 through the current month.
+
+- **`QAF_RawData.PCMY_Program_Configuration_Month_Year` (SQL Server: Quality Data Mart)** — Maps `PMDH_PCMY_ID` to the program configuration for the reporting month using `PCMY_ID`. QMI uses records with a status of `FINAL` and a sector of `Defense Systems`.
+
+| Field | Column Name in Table | Description |
+| --- | --- | --- |
+| Division | `PCMY_PROG_Division` | Division associated with the program. CWI and GBMR are grouped as C2 & Weapons Integration, SDS as Strategic Deterrent Systems, and WS as Weapon Systems. |
+| Business Unit | `PCMY_PROG_BusinessUnit` | Business unit associated with the program. |
+| Facility | `PCMY_PROG_Campus` | Campus associated with the program and used as the facility label. |

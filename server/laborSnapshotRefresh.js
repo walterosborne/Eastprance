@@ -5,6 +5,8 @@ import { getConnectionConfig, getPool } from './sqlConnection.js';
 import { extractJoinedLaborRows, laborSnapshot } from './laborUtilizationNewRepository.js';
 import { getNextRefreshDate } from './sqlDatasetCache.js';
 
+const facilityMappingVersion = '2';
+
 const run = (query, parameters) => executeDatabricksQuery({
   scope: 'labor-upload', tableName: laborSnapshot, query, parameters
 });
@@ -29,6 +31,7 @@ async function publishedSignature() {
   if (!tables.some(table => table.tableName === name)) return null;
   const properties = await run(`SHOW TBLPROPERTIES ${laborSnapshot}`);
   const values = new Map(properties.map(row => [row.key, row.value]));
+  if (values.get('qmi.facilityMappingVersion') !== facilityMappingVersion) return null;
   if (!values.has('qmi.laborDate') || !values.has('qmi.laborRows')) return null;
   const date = values.get('qmi.laborDate');
   return { date: date === 'null' ? null : date, count: values.get('qmi.laborRows') };
@@ -65,7 +68,7 @@ async function checkAndPublish(pool, force) {
     }
     // Keep the exact SQL Server timestamp in Delta metadata (sub-microsecond precision).
     await run(`CREATE OR REPLACE TABLE ${laborSnapshot} USING DELTA
-      TBLPROPERTIES ('qmi.laborDate' = '${before.date ?? "null"}', 'qmi.laborRows' = '${before.count}')
+      TBLPROPERTIES ('qmi.facilityMappingVersion' = '${facilityMappingVersion}', 'qmi.laborDate' = '${before.date ?? "null"}', 'qmi.laborRows' = '${before.count}')
       AS SELECT *, CAST(${before.date === null ? 'NULL' : "'" + before.date + "'"} AS TIMESTAMP) AS labor_update_date,
         CAST('${before.count}' AS BIGINT) AS labor_row_count, current_timestamp() AS last_updated FROM ${stage}`);
     return `Published ${rows.length} labor rows to ${laborSnapshot}.`;

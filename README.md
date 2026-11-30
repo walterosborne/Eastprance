@@ -51,10 +51,3 @@ npm run dev
 ```
 
 The root script starts Express and Vite together. Open the URL printed by Vite, normally `http://localhost:5173`.
-
-| Local development route | What it checks |
-| --- | --- |
-| `/labor-test` | Compares old and new roster assignments against the same labor extract. In the new-roster workbook, **Facility matches by division** reports exact-month, historical, telecommute, and total matched shares of all grouped labor rows in each division. |
-| `/outlier-test` | Shows which months the outlier rules flag. The workbook includes recent cutoffs, historical ranges, and a summary by metric. |
-
-Earlier deployment and infrastructure notes are available in [OPENSHIFT.md](OPENSHIFT.md).

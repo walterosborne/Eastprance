@@ -6,6 +6,10 @@ Data sources used for the project are listed below, along with their database wi
 
 QMI forecasts use an ARIMA(1,0,1) time-series model through the open-source JavaScript `arima` package (`arima/async`). ARIMA uses the previous observation and previous forecast error to estimate the next period, allowing it to respond to recent movement while damping short-term noise. The same forecasting helper is used across Controllable Costs, Labor Utilization, SIF/pSIF, NMFR, and OTD. QMI requires at least 10 valid observations before fitting ARIMA; with fewer than 10, the expected value falls back to the arithmetic average of the available observations.
 
+## Recent Month Processing Adjustments
+
+The application compares the most recent month to historical data by calculating a Median Absolute Deviation then using it to approximate the standard deviation (instead of calculating the SD directly and being prone to extreme values skewing the mean). If the most recent month is greater than 3.5 approximated SDs from the median, then the month is removed from view and help tooltips indicate the recent data is still processing.
+
 ## Controllable Costs
 
 - **`qmi.controllable_costs` (SQL Database: `ecosystem_source`)** — A table which is an upload of a business-provided **CRE Facility Report**, distributed [here](https://ngc.sharepoint.us/sites/NG00006569/sitepages/rates%20and%20budget.aspx?RootFolder=%2Fsites%2FNG00006569%2FRates%20and%20Budgets%2FFacility%20Reports%2FFacility%20BAV%20Detail&FolderCTID=0x012000F6F608A1E13EE34FA1C6D01D2804A7C2&View=%7B2A1C2718-2F1E-40ED-95AC-3D650969444E%7D) quarterly.
@@ -85,12 +89,12 @@ The replacement controllable cost data comes directly from SAP transaction data 
 
 - **`qmi.cost_element_key` and `qmi.cost_category_key` (SQL Database: `ecosystem_source`)** — See above. These tables are used to determine whether the selected costs are controllable or uncontrollable.
 
-
 ## Safety Metrics
 
-All safety metrics, including pSIF, SIF, and Near Miss are collected [here](https://oursites.myngc.com/DS/EHS/Tools/CEHS%20Metrics%20Data%20Collection/NM/NearMissCompliation.xlsx), an Excel sheet updated 2-3 times per month. The Excel sheet is then uploaded to Databricks.
+All safety metrics, including pSIF, SIF, and Near Miss are collected [here](https://oursites.myngc.com/DS/EHS/Tools/CEHS%20Metrics%20Data%20Collection/NM/NearMissCompliation.xlsx), an Excel sheet updated 2-3 times per month. The Excel sheet is then uploaded to SQL.
 
-The same safety event data supports all three metrics. Events are classified once with SIF taking precedence over pSIF, then Near Miss. NMFR continues to use the SQL Server roster for its employee denominator.
+The same safety event data supports all three metrics.
+
 <dl>
 <dt>SIF</dt>
 <dd>Reports events identified as an actual Significant Injury or Fatality</dd>
@@ -104,7 +108,7 @@ The same safety event data supports all three metrics. Events are classified onc
 Data will be maintained in Cority starting in 2027.
 </Callout>
 
-- **`integrated_operations_dev.analytics.safety_events` (Databricks)** — An extract of the Excel file linked above. Contains the event date, organizational information, location, and the classifications needed to identify SIF, pSIF, and Near Miss events.
+- **`qmi.safety_events` (SQL Database: `ecosystem_source`)** — An extract of the Excel file linked above. Contains the event date, organizational information, location, and the classifications needed to identify SIF, pSIF, and Near Miss events.
 
 | Field | Column Name in Table | Description |
 | --- | --- | --- |
@@ -115,7 +119,7 @@ Data will be maintained in Cority starting in 2027.
 | pSIF | `pSIF` | Flag identifying an event with the potential for a Significant Injury or Fatality. |
 | Near Miss | `Near Miss` | Flag identifying an event recorded as a near miss. |
 
-- **`RosterExtractFarm` (SQL Server)** — An extract of the official NG roster, refreshed with a SQL job daily. Distinct Defense Systems employees are used in the rate denominator for NMFR.
+- **`RosterExtractFarm`** — An extract of the official NG roster, refreshed with a SQL job daily. Distinct Defense Systems employees are used in the rate denominator for NMFR.
 
 | Field | Column Name in Table | Description |
 | --- | --- | --- |
@@ -128,9 +132,9 @@ NMFR is calculated as `(200,000 × Near Miss Count) / (Defense Systems Employee 
 
 Absolute source of truth is [this Excel sheet](https://ngc.sharepoint.us/:x:/r/teams/DSSectorMI/Shared%20Documents/General/2%20%20ID%20Contract%20Commit%20Performance.xlsx?d=w77e1d2579302471fa8f9ba8f453d0d1b&csf=1&web=1&e=xWNObo). Updated at least monthly, contains selected business units.
 
-The source workbook is normalized before being uploaded to Databricks so that the different business unit sheets use a common structure. QMI compares the units identified as `Contract Commitment` against the corresponding `Actuals Delivered` values over time.
+The source workbook is normalized before being uploaded to SQL so that the different business unit sheets use a common structure. QMI compares the units identified as `Contract Commitment` against the corresponding `Actuals Delivered` values over time.
 
-- **`integrated_operations_dev.analytics.otd` (Databricks)** — Extract of above; program, business unit, project, site, month, committed units, and actual delivered units.
+- **`qmi.otd` (SQL Database: `ecosystem_source`)** — Extract of above; program, business unit, project, site, month, committed units, and actual delivered units.
 
 | Field | Column Name in Table | Description |
 | --- | --- | --- |
@@ -158,15 +162,14 @@ Labor Category values containing `Labor Direct` are treated as direct, values co
 
 ## Labor Utilization — New Data
 
-The replacement labor utilization data uses actual labor hours directly from DBM instead of the existing Cognos output. Cost center supplies Division and Business Unit. My ID supplies the employee's roster work facility.
+The replacement labor utilization data uses actual labor hours directly from DBM instead of the existing Cognos output. Cost center is used to add Division, Business Unit, and facility information before the data is displayed in QMI.
 
-- **`rpt.rb_Actuals_RM_Load_Table` (SQL Database: `DTO_Business_Management`)** — The labor actuals source. Contains the reporting period, charged cost center, My ID, labor category, and entered hours used for the metric.
+- **`rpt.rb_Actuals_RM_Load_Table` (SQL Database: `DTO_Business_Management`)** — The labor actuals source. Contains the reporting period, charged cost center, labor category, and entered hours used for the metric.
 
 | Field | Column Name in Table | Description |
 | --- | --- | --- |
 | Period | `Period` | Reporting month and year associated with the labor hours. |
-| Cost Center | `Cost_Center` | Cost center charged by the labor actual. Used to identify Division and Business Unit. |
-| My ID | `MYID` | Joins to the roster to identify the employee's work facility. |
+| Cost Center | `Cost_Center` | Cost center charged by the labor actual. Used to identify Division, Business Unit, and facility. |
 | Labor Category | `Labor_Category` | Source labor classification. Values are normalized into direct, indirect, or other labor. |
 | Entered Hours | `Hours` | Actual labor hours summed for labor utilization reporting. |
 
@@ -178,30 +181,13 @@ The replacement labor utilization data uses actual labor hours directly from DBM
 | Division | `LEV03_DESC` | The division associated with the cost center. |
 | Business Unit | `LEV04_DESC` | The business unit associated with the cost center. |
 
-- **Configured Databricks fiscal month-end roster** (`DATABRICKS_LABOR_ROSTER_CATALOG` / `SCHEMA` / `TABLE`) — Approved **only for labor facility attribution**. Join labor `MYID` to `myid` and the labor year/month to the roster's `effective_date` year/month. Within that month prefer the latest Defense Systems record, then `is_standard_headcount`, then `worker_id`. Use `work_city` and `work_state_code` as the facility. Missing snapshots, non-Defense records, blank/unknown cities, and unresolved same-rank conflicting facilities remain `Unmapped`; no later roster location is applied to historical labor. Do not use this table for safety, headcount, identity, costs, or any other metric.
+- **`data/costcenterkey.xlsx`** — A hardcoded key between cost centers and facilities, obtained from Rates and Budget. The new labor data joins to this key by cost center to add facility information.
 
-The replacement source groups the actual hours by year, month, Division, Business Unit, cost center, facility, and labor category. Labor categories containing `Direct` or `Indirect` are grouped accordingly; unexpected values remain grouped as `Other`.
+| Field | Column Name in Table | Description |
+| --- | --- | --- |
+| Cost Center | `Cost Center` | Cost center used to join the labor data to a facility. |
+| Facility Address | `Address` | Address associated with the cost center. |
+| City | `City` | City associated with the facility and used as the facility label. |
+| State | `State` | State associated with the facility. |
 
-*Card source failures are reported as errors; bundled Excel/JSON files are not used as fallback data.*
-
-
-## Customer Escapes
-
-- **`[QAF_RawData].[PMDH_Program_MonthYear_Data_History]` (SQL Database: `Quality Data Mart`)** — FINAL, level-4 V02 data inputs (IDs 148 software, 151 hardware, 154 documentation). Join `PMDH_MYDT_ID` to `MYDT_Month_Year_Date.MYDT_ID` for reporting month and `PMDH_PCMY_ID` to `PCMY_Program_Configuration_Month_Year.PCMY_ID` for monthly status and organizational snapshot. Only `PCMY_PROG_Sector = 'Defense Systems'` is included. The card sums reported defective delivered units by month and shows the number of reporting programs. This is not a distinct escape-incident count. V01 significant-defect variables (147, 150, 153) are subsets and are not added to V02.
-- Historical coverage increases sharply in 2025–26: five reporting programs in January 2025 versus 158 in January 2026. Treat year-over-year raw-count comparisons with caution. Recent overlapping raw V02 totals were reconciled to QAF monthly data. The app uses dedicated `qafserver/qafdatabase/qafuser/qafpassword` connection settings and fails visibly if unavailable.
-
-## Labor Hours — Databricks
-
-- Ledger: `source_systems_dev.sql_central_integration.lfc_transaction_details_s3`.
-- Sums signed `NET_MSL` for postings with `RUNIT = 'H'` and accounts starting with `00041`, from January 2025 through the last completed month.
-- Aggregates by fiscal year, posting period, and `RCNTR`. Uses the DBM cost-center hierarchy for Division and Business Unit and the QMI facility key for Facility.
-- Displays total posted labor hours. The dataset has no labor category in the card and no utilization ratio.
-
-## Controllable Costs — Databricks
-
-- Ledger: `source_systems_dev.sql_central_integration.lfc_transaction_details_s3`.
-- Fields: `GJAHR`, `POPER`, `RCNTR`, `RACCT`, `GL_TXT50`, and signed `KSL`.
-- Aggregates costs by year, period, posting cost center, and account before applying QMI hierarchy, facility, division-specific CWI/SDS account, category, and controllability rules.
-- Includes history from January 2025 through the last completed month. Coverage depends on the ledger's current load.
-- Supports global Division, Business Unit, Facility, and date filters, plus monthly, quarterly, annual, line, bar, grouped palette, and Pareto views.
-- Uses the existing Databricks connection settings and a separate dataset cache at `/api/controllable-costs-databricks-new`. The Databricks Raw card, routes, and cache are disabled.
+The replacement source groups the actual hours by year, month, Division, Business Unit, cost center, and labor category. Labor categories containing `Direct` or `Indirect` are grouped accordingly; unexpected values remain grouped as `Other`.

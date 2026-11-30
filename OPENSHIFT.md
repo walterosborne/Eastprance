@@ -4,10 +4,7 @@ This app is set up to deploy with a Docker build strategy.
 
 ## What was added
 
-- `Dockerfile copy`
-  - contains the first part of the container definition
 - `Dockerfile`
-  - contains the second part of the container definition
   - builds the React client
   - serves the built client from the Express server
   - binds the app on `PORT` with a default of `8080`
@@ -18,15 +15,6 @@ This app is set up to deploy with a Docker build strategy.
   - binds to `0.0.0.0` in production so the container is reachable
 - `.gitignore`
   - preserves the historical `data/sif_data.json` export; cards now read live sources
-
-## Dockerfile layout
-
-The container setup is currently split across:
-
-- `Dockerfile copy`
-- `Dockerfile`
-
-Keep both files in sync with whatever build process you use in OpenShift.
 
 ## Customer Escapes — Quality Data Mart (YY Kerberos)
 

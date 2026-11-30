@@ -125,13 +125,25 @@ async function investigateLabor(rows, lookup, dbm) {
   const cwi = new Map();
   const ws = new Map();
   const wsLatest = new Map();
+  const matchCounts = new Map();
+  const rosterDivisions = lookup.divisions ?? new Map();
   for (const row of rows) {
     const division = norm(row.division).replace(/^DS\s+/, '');
     const id = norm(row.my_id);
     const month = row.year + '-' + String(row.month).padStart(2, '0');
+    const assignedDivision = norm(lookupMonthlyLaborFacility(row, rosterDivisions) ?? row.division) || unknown;
+    const counts = matchCounts.get(assignedDivision) ?? { rows: 0, exact: 0, historical: 0, remote: 0 };
+    const monthly = lookupMonthlyLaborFacility(row, lookup);
+    const facility = monthly ?? resolveLaborFacility(row, lookup);
+    counts.rows++;
+    if (facility?.city === 'Remote/Telecommute') counts.remote++;
+    else if (monthly) counts.exact++;
+    else if (facility) counts.historical++;
+    matchCounts.set(assignedDivision, counts);
+
     if (isWsLabor(row, lookup) && id) {
       if (!wsLatest.has(id) || wsLatest.get(id) < month) wsLatest.set(id, month);
-      if (!lookupMonthlyLaborFacility(row, lookup)) ws.set(id, row);
+      if (!monthly) ws.set(id, row);
     }
     if (division !== 'C2 & WEAPONS INTEGRATION') continue;
     const city = lookupMonthlyLaborFacility(row, lookup.invalidCities || new Map());
@@ -158,6 +170,7 @@ async function investigateLabor(rows, lookup, dbm) {
     for (const row of recordset) days.set(row.id, row.day);
   }
   return {
+    matchCounts,
     cwi: [...cwi.values()].sort((a,b) => a.month.localeCompare(b.month) || b.cents-a.cents)
       .map(g => [g.month, g.city, g.records, g.ids.size, g.cents / 100]),
     ws: [...ws.keys()].sort().map(id => {
@@ -226,6 +239,12 @@ function workbook(summary) {
     book.Sheets['Unmapped causes']['!cols'][2].wch = 45;
   }
   if (summary.investigation) {
+    appendSheet(book, 'Facility matches by division',
+      ['Assigned division', 'All labor rows', 'Exact month match %', 'Matched without month %', 'Telecommute %', 'Total matched %'],
+      [...summary.investigation.matchCounts].sort(([a], [b]) => a.localeCompare(b))
+        .map(([division, { rows, exact, historical, remote }]) => [
+          division, rows, exact / rows, historical / rows, remote / rows, (exact + historical + remote) / rows
+        ]), [2, 3, 4, 5]);
     appendSheet(book, 'CWI invalid cities', ['Labor month','Roster city','Grouped records','Distinct MyIDs','Net hours'], summary.investigation.cwi, []);
     appendSheet(book, 'WS recent locations', ['MyID','Latest known Defense city','State','Roster snapshot date','Last work day (all actuals)','Latest WS labor month'], summary.investigation.ws, []);
   }

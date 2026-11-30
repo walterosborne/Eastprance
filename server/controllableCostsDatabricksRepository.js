@@ -126,7 +126,7 @@ ORDER BY
   cost_category
 `;
 
-function buildLedgerCostQuery(tableSql, amountField) {
+function buildLedgerCostQuery(tableSql, amountField, { version, after = false, pageSize } = {}) {
   return `
 WITH normalized AS (
   SELECT
@@ -145,7 +145,7 @@ WITH normalized AS (
     ) AS gl_account_number,
     TRIM(CAST(GL_TXT50 AS STRING)) AS cost_element_description,
     TRY_CAST(${amountField} AS DOUBLE) AS cost
-  FROM ${tableSql}
+  FROM ${tableSql}${version === undefined ? '' : ` VERSION AS OF ${version}`}
 )
 SELECT
   year,
@@ -161,6 +161,9 @@ WHERE year >= 2025
   AND cost_center <> ''
   AND cost IS NOT NULL
   ${DATABRICKS_GL_FILTER_SQL}
+  ${after ? `AND struct(year, month, cost_center, gl_account_cost_element) >
+    struct(:year AS year, :month AS month, :cost_center AS cost_center,
+           :gl_account_cost_element AS gl_account_cost_element)` : ''}
 GROUP BY
   year,
   month,
@@ -171,11 +174,13 @@ ORDER BY
   month,
   cost_center,
   gl_account_cost_element
+${pageSize ? `LIMIT ${pageSize}` : ''}
 `;
 }
 
 const DATABRICKS_RAW_COST_QUERY = buildLedgerCostQuery(DATABRICKS_RAW_TABLE_SQL, 'DOC_NET_VALUE');
-const DATABRICKS_NEW_COST_QUERY = buildLedgerCostQuery(DATABRICKS_NEW_TABLE_SQL, 'KSL');
+const COST_PAGE_SIZE = 10000;
+const COST_PAGE_BYTE_LIMIT = 4 * 1024 * 1024;
 
 function normalizeText(value) {
   return String(value ?? '')
@@ -459,8 +464,7 @@ async function collectStatementRows(connection, response) {
   }
 
   const expectedRowCount = response?.manifest?.total_row_count;
-  if (response?.manifest?.truncated
-    || (expectedRowCount != null && rows.length !== Number(expectedRowCount))) {
+  if (expectedRowCount != null && rows.length !== Number(expectedRowCount)) {
     throw new Error(
       `Incomplete Databricks cost result: received ${rows.length} of ${expectedRowCount ?? 'unknown'} rows.`
     );
@@ -469,7 +473,7 @@ async function collectStatementRows(connection, response) {
   return formatRows(columns, rows);
 }
 
-async function executeDatabricksCostQuery({ scope, tableName, query }) {
+async function executeDatabricksCostQuery({ scope, tableName, query, parameters = [], byteLimit }) {
   const connection = requiredDatabricksEnvironment();
 
   logDebug(scope, 'Executing Databricks cost query.', {
@@ -482,6 +486,8 @@ async function executeDatabricksCostQuery({ scope, tableName, query }) {
     body: JSON.stringify({
       warehouse_id: connection.warehouseId,
       statement: query,
+      parameters,
+      ...(byteLimit ? { byte_limit: byteLimit } : {}),
       disposition: 'INLINE',
       format: 'JSON_ARRAY',
       wait_timeout: '10s',
@@ -500,7 +506,46 @@ async function executeDatabricksCostQuery({ scope, tableName, query }) {
     throw new Error(`Unexpected Databricks statement state: ${state || 'UNKNOWN'}`);
   }
 
-  return collectStatementRows(connection, response);
+  if (response.manifest?.truncated && !byteLimit) {
+    throw new Error('Incomplete Databricks cost result: statement was truncated.');
+  }
+  const rows = await collectStatementRows(connection, response);
+  return { rows, truncated: Boolean(response.manifest?.truncated) };
+}
+
+async function readLedgerCostPages({ scope, tableName }) {
+  // Pin all pages to one ledger revision so postings during a refresh cannot
+  // move groups across the cursor or mix amounts from different revisions.
+  const history = await executeDatabricksCostQuery({
+    scope, tableName, query: `DESCRIBE HISTORY ${DATABRICKS_NEW_TABLE_SQL} LIMIT 1`
+  });
+  const version = String(history.rows[0]?.version);
+  if (!/^\d+$/.test(version)) throw new Error('Missing Databricks cost ledger version.');
+
+  const rows = [];
+  let parameters = [];
+  while (true) {
+    const page = await executeDatabricksCostQuery({
+      scope, tableName, parameters, byteLimit: COST_PAGE_BYTE_LIMIT,
+      query: buildLedgerCostQuery(DATABRICKS_NEW_TABLE_SQL, 'KSL', {
+        version, after: parameters.length > 0, pageSize: COST_PAGE_SIZE
+      })
+    });
+    for (const row of page.rows) rows.push(row);
+    if (!page.truncated && page.rows.length < COST_PAGE_SIZE) return rows;
+
+    const last = page.rows.at(-1);
+    if (!last) throw new Error('Databricks cost page exceeded the byte limit before returning a row.');
+    const next = ['year', 'month', 'cost_center', 'gl_account_cost_element'].map((name) => ({
+      name,
+      type: name === 'year' || name === 'month' ? 'INT' : 'STRING',
+      value: String(last[name])
+    }));
+    if (parameters.length && next.every(({ value }, i) => value === parameters[i].value)) {
+      throw new Error('Databricks cost cursor did not advance.');
+    }
+    parameters = next;
+  }
 }
 
 export async function readDbmDimensionLookups() {
@@ -876,6 +921,7 @@ async function readDatabricksCostDataset({
   scope,
   tableName,
   query,
+  readSourceRows = async (options) => (await executeDatabricksCostQuery(options)).rows,
   sourceKind,
   sourceFilter,
   exactSqlExtractScope = false,
@@ -889,7 +935,7 @@ async function readDatabricksCostDataset({
 
   try {
     const [sourceRows, dimensions, controllability] = await Promise.all([
-      executeDatabricksCostQuery({ scope, tableName, query }),
+      readSourceRows({ scope, tableName, query }),
       readDbmDimensionLookups(),
       readControllabilityLookups()
     ]);
@@ -958,7 +1004,7 @@ export async function readControllableCostsDatabricksNewData() {
   return readDatabricksCostDataset({
     scope: 'controllable-costs-databricks-new',
     tableName: DATABRICKS_NEW_TABLE_NAME,
-    query: DATABRICKS_NEW_COST_QUERY,
+    readSourceRows: readLedgerCostPages,
     sourceKind: 'new',
     sourceFilter: `${CWI_DIVISION}; ${SDS_DIVISION} via QMI cost-center hierarchy`,
     exactSqlExtractScope: true,

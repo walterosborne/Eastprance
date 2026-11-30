@@ -2,7 +2,7 @@ import XLSX from 'xlsx';
 import { getConnectionConfig, getPool } from '../sqlConnection.js';
 import { LABOR_UTILIZATION_NEW_DBM_QUERY, LABOR_PERIOD_SQL } from '../dbmQueries/laborUtilizationNewQuery.js';
 import {
-  getLaborRosterConfig, readLaborRosterLookup, lookupMonthlyLaborFacility, isDefenseLaborRow
+  getLaborRosterConfig, readLaborRosterLookup, lookupMonthlyLaborFacility, isDefenseLaborRow, isWsLabor, resolveLaborFacility
 } from '../laborRosterDatabricksRepository.js';
 
 // Reproduce the former labor card's DefenseRoster and RosterByPerson rules.
@@ -129,7 +129,7 @@ async function investigateLabor(rows, lookup, dbm) {
     const division = norm(row.division).replace(/^DS\s+/, '');
     const id = norm(row.my_id);
     const month = row.year + '-' + String(row.month).padStart(2, '0');
-    if (division === 'WEAPON SYSTEMS' && id) {
+    if (isWsLabor(row, lookup) && id) {
       if (!wsLatest.has(id) || wsLatest.get(id) < month) wsLatest.set(id, month);
       if (!lookupMonthlyLaborFacility(row, lookup)) ws.set(id, row);
     }
@@ -143,12 +143,7 @@ async function investigateLabor(rows, lookup, dbm) {
     group.cents += Math.round(Number(row.entered_hours) * 100);
     cwi.set(key, group);
   }
-  const history = ws.size ? await readLaborRosterLookup(getLaborRosterConfig(), [...ws.values()], { allMonths: true }) : new Map();
-  const locations = new Map();
-  for (const [key, facility] of history) {
-    const [id] = JSON.parse(key);
-    if (!locations.has(id) || locations.get(id).snapshotDate < facility.snapshotDate) locations.set(id, facility);
-  }
+  const locations = lookup.latestWsLocations ?? new Map();
   const days = new Map();
   // Period is YYYYMM. An actual work-date column is required for day precision.
   const dayColumn = process.env.DBM_LABOR_WORK_DATE_COLUMN;
@@ -280,7 +275,7 @@ export async function renderLaborRosterComparison() {
       label: 'New monthly roster', slug: 'new',
       load: () => monthlyRoster,
       resolveDivision: (row, lookup) => lookupMonthlyLaborFacility(row, lookup.divisions || new Map()),
-      resolve: lookupMonthlyLaborFacility,
+      resolve: resolveLaborFacility,
       failureHint: 'Check the configured Databricks roster table and warehouse access. DIVISION_LOOKUP_MISSING means laborRosterDatabricksRepository.js must be updated together with this diagnostic.'
     }
   ];

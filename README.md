@@ -1,58 +1,60 @@
 # QMI Scorecard
 
-The QMI Scorecard brings cost, labor, quality, delivery, and safety metrics into one dashboard. Use it to see how a metric changed this month, compare it with recent history, and explore which facilities or organizations contributed to the change.
+The scorecard reports monthly cost, labor, quality, delivery, and safety metrics for Defense Systems. Users compare performance over time and narrow the results by division, business unit, or facility.
 
-## Walk through the dashboard
+## How a metric reaches the dashboard
 
-1. **Choose a scope.** Use the division, business unit, or facility filters to focus on the part of the organization you want to review. Facility groupings bring related sites together. Save a frequently used selection as a dashboard preset to reuse it on a later visit.
-2. **Read a card from left to right.** The first value is the KPI for the labeled month, alongside its change from the previous month. The middle value averages the available observations from the preceding 12 months and compares the KPI with that average. The last value forecasts the following month and compares it with the KPI.
-3. **Use the chart to explain the change.** Look at the monthly trend, the goal line where available, and the card’s breakdowns. For example, a drop in Labor Utilization means direct hours made up a smaller share of labor hours. Select a division or facility to see whether the drop also occurred within that group.
+1. In OpenShift, OAuth2 Proxy handles sign-in through Microsoft Entra ID and forwards the request to Express. Express serves the compiled React app and its API. During local development, Vite serves the client and proxies API requests to Express.
+2. The React app requests each metric from its API route. The route selects a server-side loader, which reads the source data or retrieves a previously loaded dataset. The route registrations in [server/index.js](server/index.js) show which loaders are active.
+3. Before sending rows to the client, the API applies the facility and business unit mappings for that dataset. Facility mapping removes excluded sites and retains the original facility name when assigning a group. [Facility grouping logic](server/facilityGroupingsRepository.js)
+4. The client filters the returned rows and builds the monthly series for each card. This separates two common investigations. If a facility is missing from the API response, trace the loader and mappings. If it is present but the chart total looks wrong, trace the active filters and monthly calculation. [Dashboard](client/src/App.jsx) · [Monthly metric calculations](shared/scorecardMonths.mjs)
 
-The KPI month printed on each card matters. Processing and outlier rules can affect which months appear. Forecasts use completed monthly observations and can fall back to an average when a model estimate is unavailable.
+Filter presets are stored separately from metric data. The API uses the signed-in user's MyID to read and save up to three named presets in Databricks. [Preset storage](server/dashboardPresetsRepository.js)
 
-## Where the numbers come from
+## Metric data sources
 
-| Card | How the app gets its data |
+| Metric | Source and processing |
 | --- | --- |
-| Controllable Costs | Reads grouped transactions from the Databricks ledger in bounded pages at one ledger version. Cost-center hierarchy, facility mappings, and cost classification determine which amounts roll up to each group. |
-| Labor Utilization | Reads direct and indirect hours from the prepared Databricks labor snapshot, `templabor1124`. The snapshot already contains the organizational and facility assignments. |
-| Customer Escapes | Reads program and month history from the Quality Data Mart in SQL Server. The dashboard groups the reported escapes for the selected scope. |
-| On Time Delivery (OTD) | Reads contract commitments and actual deliveries from the Databricks OTD table. |
-| SIF and Potential SIF | Both cards use the same classified Databricks safety events. Each displays its own incident category. |
-| Near Miss Frequency Rate (NMFR) | Combines near-miss data with employee counts from the safety roster to calculate the rate. |
+| Controllable Costs | Databricks groups signed ledger amounts by fiscal period, cost center, and G/L account. The server reads the groups in pages from one ledger version, then applies the cost-center hierarchy, facility mapping, and controllability rules. [Cost loader](server/controllableCostsDatabricksRepository.js) |
+| Labor Utilization | The API reads grouped hours from the Databricks snapshot `templabor1124`. The client calculates direct hours as a share of labor hours for the selected scope. [Labor loader](server/laborUtilizationNewRepository.js) |
+| Customer Escapes | SQL Server supplies program and month history from the Quality Data Mart. The client groups reported escapes by the selected period and organization. [Escapes loader](server/customerEscapesRepository.js) |
+| On Time Delivery | The Databricks OTD table holds contract commitments and actual deliveries in month columns. The client uses the two measures to calculate delivery performance. [OTD loader](server/otdRepository.js) |
+| SIF, Potential SIF, and Near Miss Frequency Rate | SIF and Potential SIF use separate classifications from the same safety events dataset. The near-miss rate also uses employee counts from the safety roster. [Safety loaders](server/sifRepository.js) |
 
-### How labor gets a facility
+## Data refresh
 
-The snapshot refresh joins DBM labor actuals to the fiscal roster by employee MyID and labor month. A matching Defense roster row supplies the city and state. A location name containing “Telecommuting” assigns **Remote/Telecommute**. For Weapon Systems rows without a usable monthly facility, the refresh looks up that employee’s latest usable Defense roster location across months. Other unresolved locations appear as unmapped. The published snapshot groups the hours and leaves employee IDs out of the dashboard payload.
+**Metric caches.** Each Express process keeps the registered cost, delivery, escapes, and safety datasets in memory. It loads them at startup and refreshes them daily at 5 a.m. Eastern by default. A request for an empty cache starts a load. Concurrent requests for the same dataset share the in-progress load. A successful load replaces the cached data. A failed refresh records the error, and routes using the default cache settings surface it to the caller. [Cache and schedule](server/sqlDatasetCache.js)
 
-The server checks the labor source at **3 a.m. Eastern**. It uses the source update date, row count, and facility-mapping version to decide whether to rebuild. A rebuild writes a staging table and reconciles row counts and hours before replacing the published snapshot. Separately, the server warms its registered metric caches at startup and schedules their daily refresh for **5 a.m. Eastern** by default.
+**Labor snapshot.** Labor has a separate 3 a.m. Eastern check. The refresh compares the DBM source's latest update date and row count with the published snapshot metadata. A change to either value or to the facility-mapping version triggers a rebuild. [Refresh job](server/laborSnapshotRefresh.js)
 
-## Follow a request through the code
+During a rebuild, the server joins DBM labor actuals to the fiscal roster by employee MyID and labor month. The roster supplies division and business unit where available, with the labor row's hierarchy as fallback. Facility assignment follows these rules.
 
-In OpenShift, the browser reaches OAuth2 Proxy through the public route. Microsoft Entra ID handles sign-in, and the proxy forwards authenticated requests to Express. Express serves the built React client and the dashboard API. Presets are stored in Databricks.
+- A matching Defense roster location whose name contains `Telecommuting` resolves to **Remote/Telecommute**. Otherwise, a usable monthly roster city supplies the facility and its state.
+- For a Weapon Systems row missing a monthly facility, the loader uses the employee's latest usable Defense roster location across months. That snapshot can be later than the labor month.
+- Rows with no resolved facility appear as unmapped. The server aggregates hours before publication, so employee IDs stay out of the dashboard payload. [Roster matching](server/laborRosterDatabricksRepository.js)
 
-| To trace a question | Start here |
-| --- | --- |
-| Which cards, filters, and charts does the user see? | [React dashboard](client/src/App.jsx) |
-| Which API route and data source feed a card? | [Express routes and dataset registration](server/index.js) |
-| Which rows belong to a month, and how are KPI comparisons calculated? | [Monthly metric rules](shared/scorecardMonths.mjs) and [KPI comparisons](client/src/kpiComparison.mjs) |
-| When do values refresh? | [Dataset cache](server/sqlDatasetCache.js) and [labor snapshot refresh](server/laborSnapshotRefresh.js) |
-| Why did labor land at a particular facility? | [Roster matching rules](server/laborRosterDatabricksRepository.js) |
+The job writes the result to a staging table, checks row count and total hours, and confirms the DBM source stayed stable during the extract. It then replaces the published snapshot. The labor API pins one snapshot version per request and reads it in batches of 20,000 rows.
 
-## Run and investigate locally
+## Monthly KPIs and forecasts
 
-From the repository root, configure the data connections in `server/.env` or the process environment. When present, `server/.env` takes precedence. Live data requires access to the configured Databricks warehouse and SQL Server sources.
+Each card builds a monthly series from the filtered rows. The metric's processing and outlier rules determine which months are eligible for display. Outlier detection compares a completed month with recent history using the median and the spread around it. [Month selection](shared/scorecardMonths.mjs) · [Outlier calculation](shared/latestMonthOutlier.mjs)
+
+The KPI summary compares the displayed month with the preceding calendar month and with the average of available values in the preceding 12 months. The displayed month is excluded from that average. The forecast uses the latest consecutive run of completed observations. When the model cannot produce a usable estimate, the summary can use an average. [KPI comparisons and forecast inputs](client/src/kpiComparison.mjs)
+
+## Local development and diagnostics
+
+From the repository root, configure the Databricks and SQL Server connections in the process environment or in `server/.env`. Values in that file take precedence. Start both workspaces from the root.
 
 ```sh
 npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite (default `http://localhost:5173`). The root command starts both Vite and Express, and Vite forwards API requests to the server.
+The root script starts Express and Vite together. Open the URL printed by Vite, normally `http://localhost:5173`.
 
-Two diagnostic pages are available by direct URL in local development:
+| Local development route | What it checks |
+| --- | --- |
+| `/labor-test` | Compares old and new roster assignments against the same labor extract. In the new-roster workbook, **Facility matches by division** reports exact-month, historical, telecommute, and total matched shares of all grouped labor rows in each division. |
+| `/outlier-test` | Shows which months the outlier rules flag. The workbook includes recent cutoffs, historical ranges, and a summary by metric. |
 
-- **`/labor-test`** compares roster coverage and provides Excel downloads. In the new-roster workbook, **Facility matches by division** shows exact-month, historical, telecommute, and total matched percentages. The denominator is all grouped labor rows assigned to each division.
-- **`/outlier-test`** explains monthly outlier decisions. Its workbook includes the latest cutoffs, historical ranges, and the share of months flagged for each metric.
-
-Maintain this README as the application walkthrough. Earlier deployment and infrastructure notes are archived in [OPENSHIFT.md](OPENSHIFT.md).
+Earlier deployment and infrastructure notes are available in [OPENSHIFT.md](OPENSHIFT.md).

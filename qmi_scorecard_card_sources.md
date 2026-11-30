@@ -12,32 +12,37 @@ The application compares the most recent month to historical data by calculating
 
 ## Controllable Costs
 
-- **`qmi.controllable_costs` (SQL Database: `ecosystem_source`)** — A table which is an upload of a business-provided **CRE Facility Report**, distributed [here](https://ngc.sharepoint.us/sites/NG00006569/sitepages/rates%20and%20budget.aspx?RootFolder=%2Fsites%2FNG00006569%2FRates%20and%20Budgets%2FFacility%20Reports%2FFacility%20BAV%20Detail&FolderCTID=0x012000F6F608A1E13EE34FA1C6D01D2804A7C2&View=%7B2A1C2718-2F1E-40ED-95AC-3D650969444E%7D) quarterly.
+Controllable cost data comes from SAP transaction details in Databricks. The scorecard reports monthly facility costs for the CWI and SDS divisions from January 2025 through the most recent completed month.
 
-> The report linked above is generated quarterly using the upstream source titled **"CO Transaction Details - Multi-Dim (Real-Time)"** report from iERP. This covers only SDS and CWI division facilities; Weapons Systems facilities costs are obtained from individual WS POCs. The report reports costs, quarters, years, addresses, categories, and cost elements.
-
-<Callout type="info" title="Automating in i2 ecosystem">
-We pursue automation instead of direct ingest for three reasons:
-<ul>
-<li><strong>First</strong> is to improve upon the level of detail provided in the CRE Facility Report, which lacks critical details like Business Unit, Division, and Specific Dates.</li>
-<li><strong>Second</strong> is to allow for more frequent updates (daily instead of quarterly).</li>
-<li><strong>Third</strong> is to eliminate the reliance upon and cost of the manual labor associated with the current data collection process.</li>
-</ul>
-</Callout>
-
-### **controllable_costs Metadata**
+- **`source_systems_dev.sql_central_integration.lfc_transaction_details_s3` (Databricks)** — Contains signed cost amounts, fiscal years and posting periods, posting cost centers, G/L accounts, and descriptions. The scorecard sums `KSL` by fiscal year, posting period, cost center, and G/L account and applies each division’s facility cost account rules.
 
 | Field | Column Name in Table | Description |
 | --- | --- | --- |
-| Cost Element | `Cost Element` | Coding of general ledger account which yields the type of cost. Available only for CWI/SDS. |
-| Cost Element Description | `Cost Element Description` | Description of the type of cost indicated by the Cost Element. |
-| Cost Category | `Cost Category` | Cost type of the given expense, based on Cost Element for CWI/SDS. |
-| Facility Address | `Address` | The street address of the record's associated facility. |
-| Cost Amount | `Cost` | The amount of money spent on the provided cost at the provided facility. |
-| Quarter | `Quarter` | The quarter in which the costs were accrued. |
-| Year | `Year` | The year in which the costs were accrued. |
+| Year | `GJAHR` | Fiscal year associated with the transaction. |
+| Posting Period | `POPER` | Fiscal posting period used as the reporting month. |
+| Cost Amount | `KSL` | The signed SAP cost amount for the transaction. |
+| Posting Cost Center | `RCNTR` | The cost center the transaction was posted against. Used to identify facility, division, and business unit. |
+| G/L Account | `RACCT` | The general ledger account associated with the transaction. Used to select and classify facility-related costs. |
+| G/L Description | `GL_TXT50` | Description of the G/L account associated with the transaction. |
 
-- **`qmi.cost_element_key` and `qmi.cost_category_key` (SQL Database: `ecosystem_source`)** — These are extracts of an assessment completed in 2022 which identified cost elements as controllable or uncontrollable. This assessment can be found at `data/controllable_assessment.xlsx`. The existing data is joined by cost element, or cost category when cost element is not assigned, to retrieve each record's controllability.
+- **`integrated_operations_dev.analytics.costcenterkey` (Databricks)** — A hardcoded key between cost centers and facilities, obtained from Rates and Budget. Selected central SDS cost centers are assigned to Strategic Deterrent Facility/Operations.
+
+| Field | Column Name in Table | Description |
+| --- | --- | --- |
+| Cost Center | `Cost Center` | Posting cost center used to join SAP transactions to a facility. |
+| Facility Address | `Address` | Facility associated with the cost center. |
+| City | `City` | City associated with the facility. |
+| State | `State` | State associated with the facility. |
+
+- **`rpt.cost_center_load_hierarchy` (SQL Database: `DTO_Business_Management`)** — Maps posting cost centers to division and business unit using the latest Defense Systems hierarchy row for each cost center.
+
+| Field | Column Name in Table | Description |
+| --- | --- | --- |
+| Cost Center | `COST_CENTER` | Cost center used to join the hierarchy to the SAP transaction data. |
+| Division | `LEV03_DESC` | The division associated with the posting cost center. |
+| Business Unit | `LEV04_DESC` | The business unit associated with the posting cost center. |
+
+- **`integrated_operations_dev.analytics.cost_element_key` and `integrated_operations_dev.analytics.cost_category_key` (Databricks)** — These are extracts of an assessment completed in 2022 which identified cost elements as controllable or uncontrollable. This assessment can be found at `data/controllable_assessment.xlsx`. The scorecard uses the cost element classification first, then the cost category if the element has no usable classification. Costs with neither classification are marked `Unclassified`.
 
 ### **cost_category_key Metadata**
 
@@ -54,40 +59,6 @@ We pursue automation instead of direct ingest for three reasons:
 | Cost Element | `Cost Element` | The numerical code which identifies the cost account, and column for joining with cost data. |
 | Cost Element Description | `Cost Element Description` | A text description of the cost. |
 | Controllable | `Controllable` | The category's status as generally controllable or not, as the strings 'Controllable' or 'Uncontrollable'. |
-
-## Controllable Costs — New Data
-
-The replacement controllable cost data comes directly from SAP transaction data rather than the quarterly CRE Facility Report used above. This provides more detailed organizational information and allows the data to be updated daily instead of quarterly.
-
-- **`src.rb_CVG_Transaction_Details_03` (SQL Database: `DTO_Business_Management`)** — A table in `DTO_Business_Management` used for Cognos reports. Contains signed cost amounts, fiscal years and posting periods, posting cost centers, selected facility G/L accounts, and descriptions. This only includes data for the CWI and SDS divisions; when WS goes to SAP in 2027 it will be roped in. Daily reporting.
-
-| Field | Column Name in Table | Description |
-| --- | --- | --- |
-| Year | `GJAHR` | Fiscal year associated with the transaction. |
-| Posting Period | `POPER` | Fiscal posting period used as the reporting month. |
-| Cost Amount | `KSL` | The signed SAP cost amount for the transaction. |
-| Posting Cost Center | `RCNTR` | The cost center the transaction was posted against. Used to identify facility, division, and business unit. |
-| G/L Account | `RACCT` | The general ledger account associated with the transaction. Used to select and classify facility-related costs. |
-| G/L Description | `GL_TXT20` | Description of the G/L account associated with the transaction. |
-
-- **`qmi.costcenterkey` (SQL Database: `ecosystem_source`)** — A hardcoded key between cost centers and facilities, obtained from Rates and Budget.
-
-| Field | Column Name in Table | Description |
-| --- | --- | --- |
-| Cost Center | `Cost Center` | Posting cost center used to join SAP transactions to a facility. |
-| Facility Address | `Address` | Facility associated with the cost center. |
-| City | `City` | City associated with the facility. |
-| State | `State` | State associated with the facility. |
-
-- **`rpt.rb_load_cost_center_hierarchy` (SQL Database: `DTO_Business_Management`)** — Maps posting cost centers to division and business unit.
-
-| Field | Column Name in Table | Description |
-| --- | --- | --- |
-| Cost Center | `COST_CENTER` | Cost center used to join the hierarchy to the SAP transaction data. |
-| Division | `LEV03_DESC` | The division associated with the posting cost center. |
-| Business Unit | `LEV04_DESC` | The business unit associated with the posting cost center. |
-
-- **`qmi.cost_element_key` and `qmi.cost_category_key` (SQL Database: `ecosystem_source`)** — See above. These tables are used to determine whether the selected costs are controllable or uncontrollable.
 
 ## Safety Metrics
 

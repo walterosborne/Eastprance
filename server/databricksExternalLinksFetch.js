@@ -187,6 +187,18 @@ export function enableDatabricksExternalLinksForCostResults() {
       && statementId
       && largeResultStatementIds.has(statementId);
 
+    // Keep snapshot metadata and byte-bounded pages on the workspace API.
+    if (isCostStatementPost && requestBody.disposition === 'INLINE' &&
+        (requestBody.byte_limit > 0 || /^\s*DESCRIBE\s+HISTORY\b/i.test(requestBody.statement))) {
+      return nativeFetch(input, {
+        ...init,
+        body: JSON.stringify({
+          ...requestBody,
+          statement: scopeRawCostStatementToCompletedMonths(requestBody.statement)
+        })
+      });
+    }
+
     if (!isCostStatementPost && !isTrackedStatementRequest) {
       return nativeFetch(input, init);
     }

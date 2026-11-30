@@ -54,8 +54,9 @@ export function buildLaborRosterLookup(rows, { includeDivision = false } = {}) {
     const id = normalizeId(row.myid);
     const date = snapshotDate(row.effective_date);
     if (!id || !date) continue;
-    const city = normalizeText(row.city);
-    const state = normalizeText(row.state);
+    const remote = normalizeId(row.location_name).includes('TELECOMMUTING');
+    const city = remote ? 'Remote/Telecommute' : normalizeText(row.city);
+    const state = remote ? '' : normalizeText(row.state);
     const candidate = {
       city, state, sector: normalizeId(row.sector),
       division: normalizeText(row.division),
@@ -150,6 +151,7 @@ export async function readLaborRosterLookup(config = getLaborRosterConfig(), lab
             CAST(\`myid\` AS STRING) AS myid,
             TRIM(CAST(\`work_city\` AS STRING)) AS city,
             TRIM(CAST(\`work_state_code\` AS STRING)) AS state,
+            CAST(\`location_name\` AS STRING) AS location_name,
             CAST(\`org_structure_lvl2\` AS STRING) AS sector,
             CAST(\`org_structure_lvl3\` AS STRING) AS division,
             CAST(\`org_structure_lvl4\` AS STRING) AS business_unit,
@@ -169,7 +171,7 @@ export async function readLaborRosterLookup(config = getLaborRosterConfig(), lab
             )
             ${allMonths ? '' : `AND YEAR(effective_date) * 100 + MONTH(effective_date) BETWEEN ${firstPeriod} AND ${lastPeriod}`}
         )
-        SELECT myid, city, state, sector, effective_date, is_standard_headcount, worker_id, division, business_unit
+        SELECT myid, city, state, location_name, sector, effective_date, is_standard_headcount, worker_id, division, business_unit
         FROM ranked
         WHERE roster_rank = 1
       `
@@ -179,7 +181,25 @@ export async function readLaborRosterLookup(config = getLaborRosterConfig(), lab
         for (const row of result) rows.push(row);
       }
     }
-    return buildLaborRosterLookup(rows, { includeDivision });
+    const lookup = buildLaborRosterLookup(rows, { includeDivision });
+    if (allMonths) return lookup;
+
+    const missingWs = new Map();
+    for (const row of laborRows) {
+      const id = normalizeId(row.my_id);
+      if (id && isDefenseLaborRow(row, lookup) && isWsLabor(row, lookup) &&
+          !lookupMonthlyLaborFacility(row, lookup)) missingWs.set(id, row);
+    }
+    lookup.latestWsLocations = new Map();
+    if (missingWs.size) {
+      const history = await readLaborRosterLookup(config, [...missingWs.values()], { allMonths: true });
+      for (const [key, location] of history) {
+        const [id] = JSON.parse(key);
+        const latest = lookup.latestWsLocations.get(id);
+        if (!latest || latest.snapshotDate < location.snapshotDate) lookup.latestWsLocations.set(id, location);
+      }
+    }
+    return lookup;
   } catch (error) {
     const failure = new Error(`Unable to load the configured Databricks labor roster: ${error.message}`, { cause: error });
     failure.code = 'LABOR_ROSTER_UNAVAILABLE';
@@ -196,14 +216,23 @@ export function isDefenseLaborRow(row, lookup) {
   return sector ?? (normalizeId(row.cost_center_sector) === 'NGRBT');
 }
 
+export function isWsLabor(row, lookup) {
+  const division = lookup.divisions?.get(monthKey(row.my_id, row.year, row.month)) ?? row.division;
+  return normalizeId(division).replace(/^DS\s+/, '') === 'WEAPON SYSTEMS';
+}
+
+export function resolveLaborFacility(row, lookup) {
+  const monthly = lookupMonthlyLaborFacility(row, lookup);
+  if (monthly || !isWsLabor(row, lookup)) return monthly;
+  return lookup.latestWsLocations?.get(normalizeId(row.my_id));
+}
+
 export function joinLaborFacilities(laborRows, rosterLookup) {
   const totals = new Map();
   for (const row of laborRows) {
-    // A fiscal month-end snapshot belongs only to that labor month. Do not carry
-    // today's location backward or substitute an adjacent month's facility.
     if (!isDefenseLaborRow(row, rosterLookup)) continue;
     const employeeMonth = monthKey(row.my_id, row.year, row.month);
-    const facility = rosterLookup.get(employeeMonth);
+    const facility = resolveLaborFacility(row, rosterLookup);
     const result = {
       year: row.year,
       month: row.month,

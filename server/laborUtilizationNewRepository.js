@@ -206,20 +206,44 @@ export async function extractJoinedLaborRows() {
 
 export const laborSnapshot = 'integrated_operations_dev.analytics.templabor1124';
 
-export async function readLaborUtilizationNewData() {
+let cachedSnapshot;
+let pendingSnapshot;
+
+async function loadLaborSnapshot() {
   const run = query => executeDatabricksQuery({ scope: 'labor-new', tableName: laborSnapshot, query });
   const [latest] = await run(`DESCRIBE HISTORY ${laborSnapshot} LIMIT 1`);
-  const version = Number(latest.version);
+  const version = Number(latest?.version ?? NaN);
   if (!Number.isSafeInteger(version) || version < 0) throw new Error('Invalid labor snapshot version.');
+  if (cachedSnapshot?.version === version) return cachedSnapshot.payload;
   const source = `${laborSnapshot} VERSION AS OF ${version}`;
   const [count] = await run(`SELECT COUNT(*) AS n FROM ${source}`);
   const rows = [];
-  for (let start = 0; start < Number(count.n); start += 20000) {
-    const batch = await run(`SELECT * FROM ${source} WHERE extract_row >= ${start} AND extract_row < ${start + 20000}`);
-    for (const row of batch) rows.push(row);
+  const pageSize = 20000;
+  const concurrentPages = 3;
+  for (let offset = 0; offset < Number(count.n); offset += pageSize * concurrentPages) {
+    const queries = [];
+    for (let page = 0; page < concurrentPages; page++) {
+      const start = offset + page * pageSize;
+      if (start >= Number(count.n)) break;
+      queries.push(run(`SELECT year, month, division, business_unit, cost_center, facility,
+        facility_state, labor_category, entered_hours FROM ${source}
+        WHERE extract_row >= ${start} AND extract_row < ${start + pageSize}`));
+    }
+    for (const batch of await Promise.all(queries)) {
+      for (const row of batch) rows.push(row);
+    }
   }
   if (rows.length !== Number(count.n)) throw new Error('Incomplete labor snapshot.');
-  return buildLaborUtilizationPayload(rows, {
+  const payload = buildLaborUtilizationPayload(rows, {
     source: 'databricks', sourceLabel: laborSnapshot, requireCostCenter: true
   });
+  cachedSnapshot = { version, payload };
+  return payload;
+}
+
+export function readLaborUtilizationNewData() {
+  if (!pendingSnapshot) {
+    pendingSnapshot = loadLaborSnapshot().finally(() => { pendingSnapshot = undefined; });
+  }
+  return pendingSnapshot;
 }

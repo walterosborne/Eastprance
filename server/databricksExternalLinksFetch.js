@@ -169,7 +169,6 @@ export function enableDatabricksExternalLinksForCostResults() {
   if (globalThis.__qmiDatabricksLargeResultFetchEnabled) return;
 
   globalThis.__qmiDatabricksLargeResultFetchEnabled = true;
-  console.info('[QMI server] 2026-12-01.2 | Databricks cost ledger: INLINE');
 
   globalThis.fetch = async (input, init = {}) => {
     const url = getRequestUrl(input);

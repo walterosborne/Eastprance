@@ -1,10 +1,8 @@
-const COST_RESULT_TABLE_MARKERS = [
+const LEGACY_EXTERNAL_RESULT_TABLE_MARKERS = [
   'finance_dev.analytics.cost_vis_full',
   'finance_dev.analytics.dev_cv_transaction_details',
   '`finance_dev`.`analytics`.`cost_vis_full`',
-  '`finance_dev`.`analytics`.`dev_cv_transaction_details`',
-  'source_systems_dev.sql_central_integration.lfc_transaction_details_s3',
-  '`source_systems_dev`.`sql_central_integration`.`lfc_transaction_details_s3`'
+  '`finance_dev`.`analytics`.`dev_cv_transaction_details`'
 ];
 const RAW_COST_TABLE_MARKERS = [
   'finance_dev.analytics.dev_cv_transaction_details',
@@ -41,9 +39,9 @@ function getStatementIdFromUrl(url) {
   }
 }
 
-function isLargeCostStatement(statement) {
+function usesLegacyExternalResults(statement) {
   const sql = String(statement ?? '');
-  return COST_RESULT_TABLE_MARKERS.some((marker) => sql.includes(marker));
+  return LEGACY_EXTERNAL_RESULT_TABLE_MARKERS.some((marker) => sql.includes(marker));
 }
 
 function isRawCostStatement(statement) {
@@ -171,6 +169,7 @@ export function enableDatabricksExternalLinksForCostResults() {
   if (globalThis.__qmiDatabricksLargeResultFetchEnabled) return;
 
   globalThis.__qmiDatabricksLargeResultFetchEnabled = true;
+  console.info('[QMI server] 2026-12-01.2 | Databricks cost ledger: INLINE');
 
   globalThis.fetch = async (input, init = {}) => {
     const url = getRequestUrl(input);
@@ -180,23 +179,30 @@ export function enableDatabricksExternalLinksForCostResults() {
       method === 'POST'
       && isDatabricksStatementEndpoint(url)
       && requestBody
-      && isLargeCostStatement(requestBody.statement);
+      && (usesLegacyExternalResults(requestBody.statement) || isRawCostStatement(requestBody.statement));
     const statementId = getStatementIdFromUrl(url);
     const isTrackedStatementRequest =
       method === 'GET'
       && statementId
       && largeResultStatementIds.has(statementId);
 
-    // Keep snapshot metadata and byte-bounded pages on the workspace API.
-    if (isCostStatementPost && requestBody.disposition === 'INLINE' &&
-        (requestBody.byte_limit > 0 || /^\s*DESCRIBE\s+HISTORY\b/i.test(requestBody.statement))) {
-      return nativeFetch(input, {
+    // Only the two legacy comparison tables use signed storage downloads.
+    const boundedInline = requestBody?.disposition === 'INLINE' &&
+      (requestBody.byte_limit > 0 || /^\s*DESCRIBE\s+HISTORY\b/i.test(requestBody.statement));
+    if (isCostStatementPost && (!usesLegacyExternalResults(requestBody.statement) || boundedInline)) {
+      const response = await nativeFetch(input, {
         ...init,
         body: JSON.stringify({
           ...requestBody,
+          disposition: 'INLINE',
           statement: scopeRawCostStatementToCompletedMonths(requestBody.statement)
         })
       });
+      if (response.status === 403) {
+        const stage = /^\s*DESCRIBE\s+HISTORY\b/i.test(requestBody.statement) ? 'history lookup' : 'query submission';
+        console.warn(`[QMI server] Databricks workspace denied the inline ${stage} (403).`);
+      }
+      return response;
     }
 
     if (!isCostStatementPost && !isTrackedStatementRequest) {

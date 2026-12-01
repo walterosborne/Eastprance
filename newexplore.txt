@@ -1,10 +1,33 @@
-SELECT
-    GJAHR AS `Fiscal Year`,
-    POPER AS `Posting Period`,
-    RCNTR AS `Cost Center`,
-    RACCT AS `GL Account`,
-    GL_TXT50 AS `GL Account Description`,
-    KSL AS `Cost Amount`,
-    NET_MSL AS `Net Quantity`,
-    RUNIT AS `Unit of Measure`
-FROM source_systems_dev.sql_central_integration.lfc_transaction_details_s3;
+WITH ledger AS (
+  SELECT
+    TRY_CAST(GJAHR AS INT) AS year,
+    TRY_CAST(POPER AS INT) AS month,
+    UPPER(TRIM(CAST(RCNTR AS STRING))) AS cost_center,
+    REGEXP_REPLACE(TRIM(CAST(RACCT AS STRING)), '^0+', '') AS gl_account,
+    TRY_CAST(KSL AS DOUBLE) AS cost
+  FROM source_systems_dev.sql_central_integration.lfc_transaction_details_s3
+),
+qmi_groups AS (
+  SELECT year, month, cost_center, gl_account
+  FROM ledger
+  WHERE year >= 2025
+    AND month BETWEEN 1 AND 12
+    AND year * 100 + month <= 202611
+    AND cost_center <> ''
+    AND cost IS NOT NULL
+    AND (
+      TRY_CAST(gl_account AS BIGINT) BETWEEN 4100000 AND 4109999
+      OR TRY_CAST(gl_account AS BIGINT) IN (
+        8320037, 4300305, 4300395, 4300591, 4300625, 4300626,
+        4300628, 4300630, 4300643, 4300652, 4300666, 4300669,
+        4300671, 4300680, 4300698, 4300699, 4300700, 4300701,
+        4300702, 4300703, 4300704, 4300705, 4300805, 4300807,
+        4300852, 4300884, 4300887, 4301013, 4301048, 4301049,
+        4301050, 4301077, 4301101, 4301102, 4301103, 4301104,
+        4301231, 8320479
+      )
+    )
+  GROUP BY year, month, cost_center, gl_account
+)
+SELECT COUNT(*) AS expected_qmi_source_rows
+FROM qmi_groups;

@@ -53,7 +53,7 @@ spec:
             - name: OAUTH2_PROXY_COOKIE_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: oauth2-proxy-dev-cookie
+                  name: entra
                   key: OAUTH2_PROXY_COOKIE_SECRET
 
             - name: OAUTH2_PROXY_OIDC_ISSUER_URL

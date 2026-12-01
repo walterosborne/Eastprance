@@ -532,7 +532,8 @@ async function readLedgerCostPages({ scope, tableName }) {
       })
     });
     for (const row of page.rows) rows.push(row);
-    if (!page.truncated && page.rows.length < COST_PAGE_SIZE) return rows;
+    // A short inline response can still have ledger groups after its cursor.
+    if (!page.truncated && page.rows.length === 0) return rows;
 
     const last = page.rows.at(-1);
     if (!last) throw new Error('Databricks cost page exceeded the byte limit before returning a row.');

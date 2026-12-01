@@ -43,6 +43,13 @@ const result = (rows, extra = {}) => ({
   result: { data_array: rows, ...extra }
 });
 
+function historyResponse() {
+  return Response.json({
+    ...result([['42']]),
+    manifest: { schema: { columns: [{ name: 'version' }] } }
+  });
+}
+
 function lookupResponse(init) {
   if (init?.method !== 'POST') return null;
   const statement = JSON.parse(init.body).statement;
@@ -85,7 +92,10 @@ test('new ledger preserves credits, QMI scope, central SDS facilities and chunke
     const lookup = lookupResponse(init);
     if (lookup) return lookup;
     if (init.method === 'POST') {
-      statement = JSON.parse(init.body).statement;
+      const body = JSON.parse(init.body);
+      if (body.statement.startsWith('DESCRIBE HISTORY')) return historyResponse();
+      if (body.parameters.length) return Response.json(result([]));
+      statement = body.statement;
       return Response.json(result([
         row('CWI1', '0004300591', 100),
         row('SDS1', '4300591', 200),
@@ -178,24 +188,26 @@ test('Databricks labor uses signed hour quantities and the QMI cost-center hiera
   ]);
 });
 
-test('new ledger supports external result links and completed-month scoping', async (t) => {
+test('new ledger continues short inline pages through the last completed month', async (t) => {
   setConnection(t);
   const originalFetch = globalThis.fetch;
   let statement;
   globalThis.fetch = async (url, init) => {
     const lookup = lookupResponse(init);
     if (lookup) return lookup;
-    if (url === 'https://storage.example.test/result') {
-      assert.equal(init?.headers?.Authorization, undefined);
-      return Response.json([row('CWI1', '4300591', -7)]);
-    }
     const body = JSON.parse(init.body);
     statement = body.statement;
-    assert.equal(body.disposition, 'EXTERNAL_LINKS');
+    assert.equal(body.disposition, 'INLINE');
+    if (statement.startsWith('DESCRIBE HISTORY')) return historyResponse();
+    assert.match(statement, /VERSION AS OF 42/);
+    if (!body.parameters.length) return Response.json(result([row('CWI1', '4300591', -7)]));
+    const center = body.parameters.find((parameter) => parameter.name === 'cost_center').value;
+    if (center === 'SDS1') return Response.json(result([]));
+    assert.equal(center, 'CWI1');
     return Response.json({
       ...result([]),
       manifest: { schema: { columns: columns.map((name) => ({ name })) }, total_row_count: 1 },
-      result: { external_links: [{ external_link: 'https://storage.example.test/result' }] }
+      result: { data_array: [row('SDS1', '4300591', 20)] }
     });
   };
   t.after(() => {
@@ -208,6 +220,6 @@ test('new ledger supports external result links and completed-month scoping', as
   const now = new Date();
   assert.ok(statement.includes(`year < ${now.getUTCFullYear()}`));
   assert.ok(statement.includes(`month <= ${now.getUTCMonth()}`));
-  assert.equal(payload.totalCost, -7);
+  assert.equal(payload.totalCost, 13);
 });
 

@@ -27,6 +27,8 @@ Filter presets are stored separately from metric data. The API uses the signed-i
 
 **Labor snapshot.** Labor has a separate 3 a.m. Eastern check. The refresh compares the DBM source's latest update date and row count with the published snapshot metadata. A change to either value or to the facility-mapping version triggers a rebuild. [Refresh job](server/laborSnapshotRefresh.js)
 
+**Roster use is restricted.** The Databricks fiscal month-end roster is approved only for the Labor Utilization card and its supporting refresh and diagnostics. NMFR uses the separate SQL Server `RosterExtractFarm` connection.
+
 During a rebuild, the server joins DBM labor actuals to the fiscal roster by employee MyID and labor month. The roster supplies division and business unit where available, with the labor row's hierarchy as fallback. Facility assignment follows these rules.
 
 - A matching Defense roster location whose name contains `Telecommuting` resolves to **Remote/Telecommute**. Otherwise, a usable monthly roster city supplies the facility and its state.

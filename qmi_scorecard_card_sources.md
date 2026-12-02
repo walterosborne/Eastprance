@@ -140,7 +140,7 @@ Labor utilization data comes from actual labor hours in DBM. QMI calculates dire
 | Division | `LEV03_DESC` | The division associated with the cost center. |
 | Business Unit | `LEV04_DESC` | The business unit associated with the cost center. |
 
-- **Fiscal month-end roster (Databricks)** — Maps each employee's labor hours to a facility using MyID and reporting month. The roster also supplies Division and Business Unit.
+- **Fiscal month-end roster (Databricks)** — Approved only for the Labor Utilization card and its supporting refresh and diagnostics. Maps each employee's labor hours to a facility using MyID and reporting month. The roster also supplies Division and Business Unit.
 
 | Field | Column Name in Table | Description |
 | --- | --- | --- |

@@ -55,7 +55,8 @@ import { readCustomerEscapesData } from './customerEscapesRepository.js';
 import {
   getSafetyMetricPayload,
   readSafetyEventMetricsData,
-  readSafetyNmfrData
+  readSafetyNmfrData,
+  readNmfrDivisionHeadcounts
 } from './sifRepository.js';
 import { closeDatabaseConnection } from './sqlConnection.js';
 import {
@@ -147,7 +148,7 @@ registerSqlDatasetCache('safety-incidents', readSafetyEventMetricsData);
 registerSqlDatasetCache('safety-nmfr', readSafetyNmfrData);
 
 // Keep local diagnostics ahead of CORS and the SPA catch-all.
-app.use(['/labor-test', '/outlier-test', '/requirements-test'], (req, res, next) => {
+app.use(['/labor-test', '/outlier-test', '/requirements-test', '/nmfr-test'], (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   const dev = process.env.NODE_ENV === 'development'
     || (!process.env.NODE_ENV && process.env.npm_lifecycle_event === 'dev');
@@ -171,6 +172,24 @@ app.get('/labor-test', async (req, res) => {
   } catch (error) {
     logError('labor-test', 'Labor roster comparison failed.', error);
     return res.status(500).type('text').send('Labor comparison failed: ' + error.message);
+  }
+});
+
+app.get('/nmfr-test', async (req, res) => {
+  try {
+    const { renderNmfrTestPage, buildNmfrTestWorkbook } = await import('./diagnostics/nmfrReport.js');
+    if (req.query.download === undefined) return res.type('html').send(renderNmfrTestPage());
+    if (req.query.download !== 'xlsx') return res.sendStatus(404);
+    const [payload, headcounts] = await Promise.all([
+      getCachedSqlDataset('safety-nmfr'),
+      readNmfrDivisionHeadcounts()
+    ]);
+    const grouped = await applyFacilityGroupingsToPayload(getSafetyMetricPayload(payload, 'nmfr'), 'nmfr');
+    const workbook = buildNmfrTestWorkbook(grouped.rows, headcounts);
+    return res.attachment('qmi-nmfr-monthly.xlsx').send(workbook);
+  } catch (error) {
+    logError('nmfr-test', 'Unable to generate NMFR report.', error);
+    return res.status(500).type('text').send('Unable to generate the NMFR report. Please retry.');
   }
 });
 

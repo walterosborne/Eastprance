@@ -66,7 +66,7 @@ function formatMonthStartDate(year, month) {
   return `${year}-${padMonth(month)}-01`;
 }
 
-function getWorkingDaysInMonth(year, month) {
+export function getWorkingDaysInMonth(year, month) {
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   let workingDayCount = 0;
 
@@ -200,6 +200,31 @@ async function readSafetyEmployeeCount(pool) {
     `);
 
   return normalizeInteger(result.recordset[0]?.employee_count) ?? 0;
+}
+
+// Each distinct MyID contributes to exactly one column, including unresolved assignments.
+export async function readNmfrDivisionHeadcounts() {
+  const { config, missing } = getConnectionConfig('roster');
+  if (missing.length) throw new Error('Missing NMFR roster connection settings.');
+  const pool = await getPool(config, 'roster');
+  const table = formatSqlIdentifier(ROSTER_TABLE_NAME, config);
+  const result = await pool.request().input('sector', DEFENSE_SYSTEMS_BUS_UNIT).query(`
+    WITH roster AS (
+      SELECT NULLIF(LTRIM(RTRIM([MyID])), '') AS employee,
+             NULLIF(LTRIM(RTRIM([BusUnitLvl3NoCode])), '') AS division
+      FROM ${table}
+      WHERE [BusUnitLvl2NoCode] = @sector
+    ), assignments AS (
+      SELECT employee,
+             CASE WHEN COUNT(DISTINCT division) > 1 THEN 'Multiple divisions'
+                  ELSE COALESCE(MAX(division), 'Unmapped') END AS division
+      FROM roster WHERE employee IS NOT NULL GROUP BY employee
+    )
+    SELECT division, COUNT(*) AS employee_count
+    FROM assignments GROUP BY division ORDER BY division;
+  `);
+  if (!result.recordset.length) throw new Error('No Defense Systems employees found in NMFR roster.');
+  return result.recordset;
 }
 
 async function readSafetyMonthlyCounts() {

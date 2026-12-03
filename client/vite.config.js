@@ -23,6 +23,10 @@ export default defineConfig(() => {
     server: {
       port: 5173,
       proxy: {
+        '/nmfr-test': {
+          target: `http://${apiHost}:${apiPort}`,
+          xfwd: true
+        },
         '/requirements-test': {
           target: `http://${apiHost}:${apiPort}`,
           xfwd: true

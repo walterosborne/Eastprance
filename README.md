@@ -11,7 +11,7 @@ The scorecard reports monthly cost, labor, quality, delivery, and safety metrics
 
 Division labels come from the Databricks `analytics.divisions` table (Id, Name). Each `analytics.divisiongroupings` row links a source label (Original) to a DivisionId. Run [the Databricks setup script](server/sql/create_qmi_division_groupings_databricks.sql) to create both tables and map HQ to Sector HQ. Canonical names match directly. Unlisted labels keep their source names. Changes are picked up on a fresh scorecard request after the five-minute lookup cache expires. The Division filter, division headings in the BU filter, and card breakdowns use the same labels.
 
-Filter presets are stored separately from metric data. The API uses the signed-in user's MyID to read and save up to three named presets in Databricks. [Preset storage](server/dashboardPresetsRepository.js)
+Filter presets are stored separately from metric data. The API uses the signed-in user's Entra employeeId (MyID) to read and save up to three named presets in Databricks. [Preset storage](server/dashboardPresetsRepository.js)
 
 ## Metric data sources
 
@@ -21,7 +21,7 @@ Filter presets are stored separately from metric data. The API uses the signed-i
 | Labor Utilization | The API reads grouped hours from the Databricks snapshot `templabor1124`. The client calculates direct hours as a share of labor hours for the selected scope. [Labor loader](server/laborUtilizationNewRepository.js) |
 | Customer Escapes | SQL Server supplies program and month history from the Quality Data Mart. The client groups reported escapes by the selected period and organization. [Escapes loader](server/customerEscapesRepository.js) |
 | On Time Delivery | The Databricks OTD table holds contract commitments and actual deliveries in month columns. The client uses the two measures to calculate delivery performance. [OTD loader](server/otdRepository.js) |
-| SIF, Potential SIF, and Near Miss Frequency Rate | SIF and Potential SIF use separate classifications from the same safety events dataset. The near-miss rate also uses employee counts from the safety roster. [Safety loaders](server/sifRepository.js) |
+| SIF, Potential SIF, and Near Miss Frequency Rate | SIF and Potential SIF use separate classifications from the same safety events dataset. The near-miss rate also uses monthly standard headcount from the fiscal month-end roster. [Safety loaders](server/sifRepository.js) |
 
 ## Data refresh
 
@@ -29,7 +29,7 @@ Filter presets are stored separately from metric data. The API uses the signed-i
 
 **Labor snapshot.** Labor has a separate 3 a.m. Eastern check. The refresh compares the DBM source's latest update date and row count with the published snapshot metadata. A change to either value or to the facility-mapping version triggers a rebuild. [Refresh job](server/laborSnapshotRefresh.js)
 
-**Roster use is restricted.** The Databricks fiscal month-end roster is approved only for the Labor Utilization card and its supporting refresh and diagnostics. NMFR uses the separate SQL Server `RosterExtractFarm` connection.
+**Roster use is restricted.** The fiscal month-end roster is approved only for Labor Utilization attribution and the monthly standard-headcount denominator for Near Miss Frequency Rate (NMFR), including diagnostics for those uses. NMFR uses the latest fiscal snapshot in each reporting month and counts only rows with `is_standard_headcount = 1`. A missing snapshot leaves the monthly rate unavailable. Card filters narrow the event count. The denominator is the included Defense Systems headcount for that month, with configured division exclusions applied.
 
 During a rebuild, the server joins DBM labor actuals to the fiscal roster by employee MyID and labor month. The roster supplies division and business unit where available, with the labor row's hierarchy as fallback. Facility assignment follows these rules.
 

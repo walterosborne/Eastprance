@@ -9,6 +9,9 @@ const rows = [
   division, roster, entered_hours, year: 2026, month: 9, my_id: String(i)
 }));
 
+await mock.module('../divisionGroupingsRepository.js', { namedExports: {
+  getDivisionGroupings: async () => new Map(), groupedDivision: name => name
+} });
 await mock.module('../sqlConnection.js', { namedExports: {
   getConnectionConfig: () => ({ config: {}, missing: [] }),
   getPool: async () => ({ request: () => ({ query: async () => ({ recordset: rows }) }) })
@@ -18,7 +21,8 @@ await mock.module('../laborRosterDatabricksRepository.js', { namedExports: {
   readLaborRosterLookup: async () => Object.assign(new Map(), {
     divisions: new Map(rows.map(row => [row.my_id, row.roster]))
   }),
-  lookupMonthlyLaborFacility: (row, lookup) => lookup.get(row.my_id)
+  resolveLaborFacility: () => null, isWsLabor: () => false, isDefenseLaborRow: () => true,
+  lookupMonthlyLaborFacility: (row, lookup) => lookup?.get(row.my_id)
 } });
 const { renderLaborRosterComparison } = await import('../diagnostics/laborRosterComparison.js');
 

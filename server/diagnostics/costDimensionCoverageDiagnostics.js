@@ -110,31 +110,6 @@ const FACILITY_SOURCE_TESTS = [
     `
   },
   {
-    name: 'dbo.rb_roster_transform',
-    query: `
-      SELECT
-        UPPER(LTRIM(RTRIM(CONVERT(varchar(100), Cost_Center)))) AS cost_center,
-        NULLIF(CONCAT_WS(' | ',
-          NULLIF(LTRIM(RTRIM(CONVERT(varchar(100), Location_Code))), ''),
-          NULLIF(LTRIM(RTRIM(CONVERT(varchar(100), Pay_Site))), ''),
-          NULLIF(LTRIM(RTRIM(CONVERT(varchar(250), Work_Address_1))), ''),
-          NULLIF(LTRIM(RTRIM(CONVERT(varchar(100), NSR_Work_City))), ''),
-          NULLIF(LTRIM(RTRIM(CONVERT(varchar(100), NSR_Work_State))), '')
-        ), '') AS facility
-      FROM dbo.rb_roster_transform
-      WHERE NULLIF(LTRIM(RTRIM(CONVERT(varchar(100), Cost_Center))), '') IS NOT NULL
-      GROUP BY
-        UPPER(LTRIM(RTRIM(CONVERT(varchar(100), Cost_Center)))),
-        NULLIF(CONCAT_WS(' | ',
-          NULLIF(LTRIM(RTRIM(CONVERT(varchar(100), Location_Code))), ''),
-          NULLIF(LTRIM(RTRIM(CONVERT(varchar(100), Pay_Site))), ''),
-          NULLIF(LTRIM(RTRIM(CONVERT(varchar(250), Work_Address_1))), ''),
-          NULLIF(LTRIM(RTRIM(CONVERT(varchar(100), NSR_Work_City))), ''),
-          NULLIF(LTRIM(RTRIM(CONVERT(varchar(100), NSR_Work_State))), '')
-        ), '');
-    `
-  },
-  {
     name: 'src.rb_lvw_nsr',
     query: `
       SELECT

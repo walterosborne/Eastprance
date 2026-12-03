@@ -4,7 +4,8 @@ import { getWorkingDaysInMonth } from '../sifRepository.js';
 
 const notes = [
   'Each total includes reported near misses in the row month and the preceding 11 calendar months. Months with no qualifying reports contribute zero. The current month is month to date.',
-  'Employee counts use the Defense Systems RosterExtractFarm snapshot at download time. The same snapshot applies to every month. Unmapped and Multiple divisions retain employees without a single resolved assignment.',
+  'Employee counts use the fiscal month-end snapshot for the row month. Only Defense Systems standard headcount is included. Blank counts indicate a missing snapshot.',
+  'The card uses near misses reported in the row month. The rolling total is provided separately for review.',
   'Working days count Monday through Friday for the full calendar month, including weekday holidays.'
 ];
 
@@ -18,7 +19,7 @@ export function renderNmfrTestPage() {
 
 const monthIndex = (year, month) => year * 12 + month - 1;
 
-export function buildNmfrTestWorkbook(rows, headcounts, now = new Date()) {
+export function buildNmfrTestWorkbook(rows, months, now = new Date()) {
   const monthly = new Map();
   for (const row of rows) {
     if (!isScorecardSourceRow(row, 'nmfr')) continue;
@@ -26,10 +27,8 @@ export function buildNmfrTestWorkbook(rows, headcounts, now = new Date()) {
     monthly.set(index, (monthly.get(index) ?? 0) + Number(row.near_miss_count));
   }
 
-  const counts = headcounts.map(row => Number(row.employee_count));
-  const total = counts.reduce((sum, count) => sum + count, 0);
-  const data = [['Month', 'Near misses (trailing 12 months)', 'Total employees',
-    ...headcounts.map(row => row.division), 'Working days']];
+  const divisions = [...new Set([...months.values()].flatMap(counts => [...counts.keys()]))].sort();
+  const data = [['Month', 'Near misses (trailing 12 months)', 'Total employees', ...divisions, 'Working days']];
   const start = new Date(SCORECARD_START_STAMP);
   const last = monthIndex(now.getUTCFullYear(), now.getUTCMonth() + 1);
   for (let index = monthIndex(start.getUTCFullYear(), start.getUTCMonth() + 1); index <= last; index++) {
@@ -37,7 +36,9 @@ export function buildNmfrTestWorkbook(rows, headcounts, now = new Date()) {
     const month = index % 12 + 1;
     let rolling = 0;
     for (let offset = 0; offset < 12; offset++) rolling += monthly.get(index - offset) ?? 0;
-    data.push([new Date(year, month - 1, 1), rolling, total, ...counts, getWorkingDaysInMonth(year, month)]);
+    const counts = months.get(year * 100 + month);
+    const total = counts ? [...counts.values()].reduce((sum, n) => sum + n, 0) : null;
+    data.push([new Date(year, month - 1, 1), rolling, total, ...divisions.map(name => counts ? counts.get(name) ?? 0 : null), getWorkingDaysInMonth(year, month)]);
   }
 
   const book = XLSX.utils.book_new();

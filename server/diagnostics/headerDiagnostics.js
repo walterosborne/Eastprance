@@ -126,10 +126,7 @@ export async function buildHeadersDebugPayload(request) {
     onPremisesSamAccountName: graphIdentity?.onPremisesSamAccountName || '',
     entraUserObjectId: graphIdentity?.entra_user_object_id || ''
   };
-  const rosterResolution = {
-    chosenCandidate: currentUser?.matched_identifier || '',
-    matchedIdentifierSource: currentUser?.matched_identifier_source || '',
-    matchedBy: currentUser?.matchedBy || '',
+  const userIdentity = {
     networkId: currentUser?.network_id || '',
     myId: currentUser?.my_id || '',
     name: currentUser?.name || ''
@@ -163,7 +160,7 @@ export async function buildHeadersDebugPayload(request) {
     },
     authTransport: buildAuthTransportDebug(request, authCandidates),
     graph: graphDiagnostics,
-    rosterResolution,
+    userIdentity,
     identityDiagnostics: getRequestIdentityDiagnostics(request),
     authCandidates,
     networkIdPreview: {
@@ -424,17 +421,14 @@ export function renderHeadersDebugPage(payload) {
         ${renderSummaryCard('Graph User Principal Name', payload.graph?.userPrincipalName || 'None')}
         ${renderSummaryCard('Graph Employee ID', payload.graph?.employeeId || 'None')}
         ${renderSummaryCard('Graph On-Prem SAM Account', payload.graph?.onPremisesSamAccountName || 'None')}
-        ${renderSummaryCard('Roster Lookup Candidate', payload.rosterResolution?.chosenCandidate || 'None')}
-        ${renderSummaryCard('Candidate Source', payload.rosterResolution?.matchedIdentifierSource || 'None')}
-        ${renderSummaryCard('Matched Roster Column', payload.rosterResolution?.matchedBy || 'None')}
-        ${renderSummaryCard('Resulting Network ID', payload.rosterResolution?.networkId || 'None')}
-        ${renderSummaryCard('Resulting MyID', payload.rosterResolution?.myId || 'None')}
+        ${renderSummaryCard('Resulting Network ID', payload.userIdentity?.networkId || 'None')}
+        ${renderSummaryCard('Resulting MyID', payload.userIdentity?.myId || 'None')}
         ${renderSummaryCard('Forwarded Identity Fields', populatedIdentityFields)}
       </section>
 
       <section class="sections">
         ${renderDetailsBlock('Microsoft Graph /me', payload.graph, true)}
-        ${renderDetailsBlock('Roster Resolution', payload.rosterResolution, true)}
+        ${renderDetailsBlock('User Identity', payload.userIdentity, true)}
         ${renderDetailsBlock('Auth Transport', payload.authTransport, true)}
         ${renderDetailsBlock('Auth Candidates', payload.authCandidates, true)}
         ${renderDetailsBlock('Network ID Preview', payload.networkIdPreview, true)}

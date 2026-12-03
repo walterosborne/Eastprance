@@ -453,7 +453,7 @@ export async function getMicrosoftGraphProfile(request, { fetchImpl = fetch } = 
   };
 }
 
-export function buildRosterIdentifierCandidates(graphProfile = {}, authCandidates = {}) {
+export function buildIdentityCandidates(graphProfile = {}, authCandidates = {}) {
   const candidates = [];
   const seenValues = new Set();
 
@@ -493,7 +493,7 @@ export function buildRosterIdentifierCandidates(graphProfile = {}, authCandidate
 }
 
 function buildGraphBackedIdentity(graphProfile, authCandidates, graphDiagnostics) {
-  const identifierCandidates = buildRosterIdentifierCandidates(
+  const identifierCandidates = buildIdentityCandidates(
     graphProfile,
     authCandidates
   );
@@ -540,12 +540,12 @@ export async function resolveRequestIdentity(
     const { profile, diagnostics } = await getMicrosoftGraphProfile(request);
     const graphIdentity = buildGraphBackedIdentity(profile, authCandidates, diagnostics);
 
-    if (graphIdentity.identifier_candidates.length > 0) {
+    if (graphIdentity.entra_user_object_id || graphIdentity.identifier_candidates.length > 0) {
       return graphIdentity;
     }
 
     const error = createGraphIdentityError(
-      'Microsoft Graph /me succeeded but returned no usable roster identifier candidates.',
+      'Microsoft Graph /me succeeded but returned no usable identity fields.',
       422
     );
 

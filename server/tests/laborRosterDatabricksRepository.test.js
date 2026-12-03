@@ -88,12 +88,12 @@ test('latest in-month Defense record wins with headcount and worker tie-breakers
   assert.equal(rows.find((row) => row.facility === '')?.entered_hours, 2);
 });
 
-test('SQL retains per-person hours and never queries the old roster', () => {
+test('DBM SQL retains per-person hours for the month-end join', () => {
   assert.match(LABOR_UTILIZATION_NEW_DBM_QUERY, /FROM rpt\.actuals_load_resource_management/);
   assert.match(LABOR_UTILIZATION_NEW_DBM_QUERY, /FROM rpt\.cost_center_load_hierarchy/);
   assert.match(LABOR_UTILIZATION_NEW_DBM_QUERY, /a\.MyID AS my_id/);
   assert.doesNotMatch(LABOR_UTILIZATION_NEW_DBM_QUERY, /last_modified_date/);
-  assert.doesNotMatch(LABOR_UTILIZATION_NEW_DBM_QUERY, /rb_roster_transform|RosterByPerson|DefenseRoster/);
+  assert.doesNotMatch(LABOR_UTILIZATION_NEW_DBM_QUERY, /RosterByPerson|DefenseRoster/);
 });
 
 test('roster reads only labor MyIDs and months, follows chunks, and surfaces Databricks errors', async (t) => {

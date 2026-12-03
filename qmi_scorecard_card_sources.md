@@ -90,14 +90,9 @@ Data will be maintained in Cority starting in 2027.
 | pSIF | `pSIF` | Flag identifying an event with the potential for a Significant Injury or Fatality. |
 | Near Miss | `Near Miss` | Flag identifying an event recorded as a near miss. |
 
-- **`RosterExtractFarm`** — An extract of the official NG roster, refreshed with a SQL job daily. Distinct Defense Systems employees are used in the rate denominator for NMFR.
+- **Fiscal month-end roster (Databricks)** — Provides monthly standard headcount for Defense Systems. QMI uses the latest `effective_date` for each month, limits the sector using `org_structure_lvl2`, and counts rows with `is_standard_headcount = 1`. Division exclusions use `org_structure_lvl3`.
 
-| Field | Column Name in Table | Description |
-| --- | --- | --- |
-| MyID | `MyID` | Six digit code familiar to most employees and used for distinct count of employees for the NMFR denominator. |
-| Business Unit | `BusUnitLvl2NoCode` | Used to limit the roster denominator to Defense Systems employees. |
-
-NMFR is calculated as `(200,000 × Near Miss Count) / (Defense Systems Employee Count × 8 × Working Days)`.
+Monthly NMFR is `(200,000 × near misses in the month) / (standard headcount for the month × 8 × weekdays in the month)`. A month without a published snapshot has no rate. The diagnostic workbook also reports the trailing 12-month near-miss count.
 
 ## On Time Delivery (OTD)
 
@@ -140,7 +135,7 @@ Labor utilization data comes from actual labor hours in DBM. QMI calculates dire
 | Division | `LEV03_DESC` | The division associated with the cost center. |
 | Business Unit | `LEV04_DESC` | The business unit associated with the cost center. |
 
-- **Fiscal month-end roster (Databricks)** — Approved only for the Labor Utilization card and its supporting refresh and diagnostics. Maps each employee's labor hours to a facility using MyID and reporting month. The roster also supplies Division and Business Unit.
+- **Fiscal month-end roster (Databricks)** — The fiscal month-end roster is approved only for Labor Utilization attribution and the monthly standard-headcount denominator for Near Miss Frequency Rate (NMFR), including diagnostics for those uses. Maps each employee's labor hours to a facility using MyID and reporting month. The roster also supplies Division and Business Unit.
 
 | Field | Column Name in Table | Description |
 | --- | --- | --- |

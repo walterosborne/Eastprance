@@ -1,7 +1,6 @@
 import { executeDatabricksQuery } from './databricksQuery.js';
 
-// Approved use: this fiscal month-end roster supplies facility, division, and business unit for labor actuals only.
-// Do not import it for safety, headcount, identity, costs, or any other metric.
+// The fiscal month-end roster is approved only for Labor Utilization attribution and the monthly standard-headcount denominator for Near Miss Frequency Rate (NMFR), including diagnostics for those uses.
 const INVALID_CITIES = new Set(['UNKNOWN CITY', 'UNKNOWN', 'N/A']);
 // A bounded batch keeps each response below Databricks' 26 MB INLINE limit.
 const MYID_BATCH_SIZE = 500;

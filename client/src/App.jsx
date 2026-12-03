@@ -8032,7 +8032,7 @@ export default function App() {
     ? presetUser.name
     : presetUser?.displayName;
   const presetUserLabel = presetUser
-    ? [displayName, displayName ? `(${presetUser.my_id})` : presetUser.my_id].filter(Boolean).join(' ')
+    ? [displayName, displayName && presetUser.my_id ? `(${presetUser.my_id})` : presetUser.my_id].filter(Boolean).join(' ')
     : 'Loading user...';
   const presetMessage =
     dashboardPresetsState.error

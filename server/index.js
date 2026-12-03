@@ -56,9 +56,8 @@ import { readCustomerEscapesData } from './customerEscapesRepository.js';
 import {
   getSafetyMetricPayload,
   readSafetyEventMetricsData,
-  calculateNmfr,
-  readSafetyNmfrData,
-  readNmfrDivisionHeadcounts
+  buildNmfrDataset,
+  readSafetyNmfrData
 } from './sifRepository.js';
 import { closeDatabaseConnection } from './sqlConnection.js';
 import {
@@ -177,30 +176,16 @@ app.get('/labor-test', async (req, res) => {
   }
 });
 
-function summarizeNmfrEmployees(headcounts, rules) {
-  const counts = new Map();
-  for (const row of headcounts) {
-    const original = JSON.parse(row.division_names);
-    const included = original.filter(name => !divisionIsExcluded(name, rules));
-    if (original.length && !included.length) continue;
-    const names = new Set(included.map(name => groupedDivision(name, rules.lookup)));
-    const division = names.size > 1 ? 'Multiple divisions' : [...names][0] ?? 'Unmapped';
-    counts.set(division, (counts.get(division) ?? 0) + Number(row.employee_count));
-  }
-  return [...counts].sort(([a], [b]) => a.localeCompare(b))
-    .map(([division, employee_count]) => ({ division, employee_count }));
+async function readNmfrReportData() {
+  const [dataset, rules] = await Promise.all([getCachedSqlDataset('safety-nmfr'), getDivisionGroupingRules()]);
+  return buildNmfrDataset(dataset, name => divisionIsExcluded(name, rules) ? null : groupedDivision(name, rules.lookup));
 }
 
 async function readDashboardNmfr() {
-  const payload = getSafetyMetricPayload(await getCachedSqlDataset('safety-nmfr'), 'nmfr');
-  const rules = await getDivisionGroupingRules();
-  if (!rules.excluded.size) return payload;
-  const counts = summarizeNmfrEmployees(await readNmfrDivisionHeadcounts(), rules);
-  const employees = counts.reduce((sum, row) => sum + row.employee_count, 0);
-  return { ...payload, defenseSystemsEmployeeCount: employees, rows: payload.rows.map(row => ({
-    ...row, employee_count: employees,
-    actual_value: calculateNmfr(row.near_miss_count, employees, row.working_days)
-  })) };
+  const { payload } = await readNmfrReportData();
+  // An unpublished month still contributes reported events to the workbook's rolling count.
+  const rows = payload.rows.filter(row => row.employee_count > 0);
+  return { ...payload, rows, rowCount: rows.length };
 }
 
 app.get('/nmfr-test', async (req, res) => {
@@ -208,15 +193,11 @@ app.get('/nmfr-test', async (req, res) => {
     const { renderNmfrTestPage, buildNmfrTestWorkbook } = await import('./diagnostics/nmfrReport.js');
     if (req.query.download === undefined) return res.type('html').send(renderNmfrTestPage());
     if (req.query.download !== 'xlsx') return res.sendStatus(404);
-    const [payload, headcounts] = await Promise.all([
-      getCachedSqlDataset('safety-nmfr'),
-      readNmfrDivisionHeadcounts()
-    ]);
-    const grouped = await applyFacilityGroupingsToPayload(getSafetyMetricPayload(payload, 'nmfr'), 'nmfr');
-    const counts = summarizeNmfrEmployees(headcounts, await getDivisionGroupingRules());
+    const { payload, months } = await readNmfrReportData();
+    const grouped = await applyFacilityGroupingsToPayload(payload, 'nmfr');
     const divisions = await applyDivisionGroupingsToPayload(grouped);
     if (divisions.divisionGroupingWarning) throw new Error(divisions.divisionGroupingWarning);
-    const workbook = buildNmfrTestWorkbook(divisions.rows, counts);
+    const workbook = buildNmfrTestWorkbook(divisions.rows, months);
     return res.attachment('qmi-nmfr-monthly.xlsx').send(workbook);
   } catch (error) {
     logError('nmfr-test', 'Unable to generate NMFR report.', error);
@@ -233,7 +214,9 @@ app.get('/requirements-test', async (req, res) => {
     if (!card) return res.sendStatus(404);
 
     let payload;
-    if (card.safetyCache) {
+    if (card.id === 'nmfr') {
+      payload = await readDashboardNmfr();
+    } else if (card.safetyCache) {
       payload = getSafetyMetricPayload(await getCachedSqlDataset(card.safetyCache), card.metric);
     } else if (card.scope === 'labor-new') {
       payload = await readLaborUtilizationNewData();
@@ -379,7 +362,7 @@ app.get('/api/health', (_request, response) => {
   });
 });
 
-// Temporary diagnostic endpoint for identifying the roster-compatible Entra claim.
+// Temporary diagnostic endpoint for inspecting the authenticated Graph profile.
 app.get('/api/entra-identity-debug', async (request, response) => {
   const stopTimer = createTimer();
 

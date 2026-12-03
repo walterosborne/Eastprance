@@ -4,22 +4,15 @@ import {
   logDebug,
   logError
 } from './debugLogger.js';
-import {
-  formatSqlIdentifier,
-  getConnectionConfig,
-  getPool
-} from './sqlConnection.js';
-
+import { getLaborRosterConfig } from './laborRosterDatabricksRepository.js';
 import { executeDatabricksQuery } from './databricksQuery.js';
 
 const SIF_KPI_ID = 5;
 const POTENTIAL_SIF_KPI_ID = 6;
 const NMFR_KPI_ID = 4;
 const INCIDENT_ORG_UNIT_NAME = 'Defense';
-const DEFENSE_SYSTEMS_BUS_UNIT = 'Defense Systems';
 const SAFETY_EVENTS_TABLE_NAME = 'integrated_operations_dev.analytics.safety_events';
 const SAFETY_EVENTS_TABLE_SQL = '`integrated_operations_dev`.`analytics`.`safety_events`';
-const ROSTER_TABLE_NAME = 'RosterExtractFarm';
 const METRIC_DEFINITIONS = {
   sif: {
     kpiId: SIF_KPI_ID,
@@ -110,7 +103,7 @@ function createMetricRow(metricKey, year, month, actualValue, extras = {}) {
   };
 }
 
-function buildMetricPayloadsFromMonthlyCounts(monthlyCounts, employeeCount = null) {
+function buildMetricPayloadsFromMonthlyCounts(monthlyCounts) {
   const orderedMonths = [...monthlyCounts].sort((left, right) => {
     if (left.year !== right.year) {
       return left.year - right.year;
@@ -121,13 +114,10 @@ function buildMetricPayloadsFromMonthlyCounts(monthlyCounts, employeeCount = nul
 
   const sifRows = [];
   const potentialSifRows = [];
-  const nmfrRows = employeeCount == null ? null : [];
 
   orderedMonths.forEach((row) => {
-    const workingDays = getWorkingDaysInMonth(row.year, row.month);
     const sifCount = Number(row.sif_count ?? 0);
     const potentialSifCount = Number(row.potential_sif_count ?? 0);
-    const nearMissCount = Number(row.near_miss_count ?? 0);
 
     sifRows.push(
       createMetricRow('sif', row.year, row.month, sifCount, {
@@ -143,23 +133,7 @@ function buildMetricPayloadsFromMonthlyCounts(monthlyCounts, employeeCount = nul
         event_count: potentialSifCount
       })
     );
-    if (nmfrRows) {
-      nmfrRows.push(
-        createMetricRow(
-          'nmfr',
-          row.year,
-          row.month,
-          calculateNmfr(nearMissCount, employeeCount, workingDays),
-          {
-            division: row.division,
-            site: row.site,
-            near_miss_count: nearMissCount,
-            employee_count: employeeCount,
-            working_days: workingDays
-          }
-        )
-      );
-    }
+
   });
 
   const metrics = {
@@ -175,56 +149,7 @@ function buildMetricPayloadsFromMonthlyCounts(monthlyCounts, employeeCount = nul
     }
   };
 
-  if (nmfrRows) {
-    metrics.nmfr = {
-      kpiId: NMFR_KPI_ID,
-      rowCount: nmfrRows.length,
-      rows: nmfrRows
-    };
-  }
-
   return metrics;
-}
-
-async function readSafetyEmployeeCount(pool) {
-  const { config: rosterConfig } = getConnectionConfig('roster');
-  const rosterTableName = formatSqlIdentifier(ROSTER_TABLE_NAME, rosterConfig);
-  const result = await pool
-    .request()
-    .input('busUnitLvl2NoCode', DEFENSE_SYSTEMS_BUS_UNIT)
-    .query(`
-      SELECT
-        COUNT(DISTINCT NULLIF(LTRIM(RTRIM(COALESCE([MyID], ''))), '')) AS [employee_count]
-      FROM ${rosterTableName}
-      WHERE [BusUnitLvl2NoCode] = @busUnitLvl2NoCode;
-    `);
-
-  return normalizeInteger(result.recordset[0]?.employee_count) ?? 0;
-}
-
-// Each distinct MyID contributes to exactly one column, including unresolved assignments.
-export async function readNmfrDivisionHeadcounts() {
-  const { config, missing } = getConnectionConfig('roster');
-  if (missing.length) throw new Error('Missing NMFR roster connection settings.');
-  const pool = await getPool(config, 'roster');
-  const table = formatSqlIdentifier(ROSTER_TABLE_NAME, config);
-  const result = await pool.request().input('sector', DEFENSE_SYSTEMS_BUS_UNIT).query(`
-    WITH roster AS (
-      SELECT DISTINCT NULLIF(LTRIM(RTRIM([MyID])), '') AS employee,
-             NULLIF(LTRIM(RTRIM([BusUnitLvl3NoCode])), '') AS division
-      FROM ${table}
-      WHERE [BusUnitLvl2NoCode] = @sector
-    ), assignments AS (
-      SELECT employee, CONCAT('[', STRING_AGG(
-        CASE WHEN division IS NOT NULL THEN CAST(CONCAT('"', STRING_ESCAPE(division, 'json'), '"') AS nvarchar(max)) END,
-        ',') WITHIN GROUP (ORDER BY division), ']') AS division_names
-      FROM roster WHERE employee IS NOT NULL GROUP BY employee
-    )
-    SELECT division_names, COUNT(*) AS employee_count
-    FROM assignments GROUP BY division_names;
-  `);
-  if (!result.recordset.length) throw new Error('No Defense Systems employees found in NMFR roster.');
-  return result.recordset;
 }
 
 async function readSafetyMonthlyCounts() {
@@ -330,73 +255,65 @@ export async function readSafetyEventMetricsData() {
 }
 
 export async function readSafetyNmfrData() {
-  const stopTimer = createTimer();
-  const {
-    config: rosterConfig,
-    missing: rosterMissing,
-    source: rosterConnectionSource
-  } = getConnectionConfig('roster');
+  const { tableSql } = getLaborRosterConfig();
+  const [events, headcounts] = await Promise.all([
+    readSafetyMonthlyCounts(),
+    executeDatabricksQuery({
+      scope: 'nmfr-standard-headcount', tableName: tableSql,
+      query: `
+        WITH snapshots AS (
+          SELECT CAST(effective_date AS DATE) AS snapshot_date,
+                 YEAR(effective_date) AS year, MONTH(effective_date) AS month,
+                 TRIM(org_structure_lvl3) AS division, is_standard_headcount,
+                 MAX(CAST(effective_date AS DATE)) OVER (
+                   PARTITION BY YEAR(effective_date), MONTH(effective_date)
+                 ) AS last_snapshot
+          FROM ${tableSql}
+          WHERE effective_date IS NOT NULL AND UPPER(TRIM(org_structure_lvl2)) LIKE '%DEFENSE%'
+        )
+        SELECT year, month, division, COUNT_IF(is_standard_headcount = 1) AS employee_count
+        FROM snapshots WHERE snapshot_date = last_snapshot
+        GROUP BY year, month, division
+      `
+    })
+  ]);
+  return { events, headcounts, source: 'databricks', tableName: SAFETY_EVENTS_TABLE_NAME };
+}
 
-  logDebug('safety', 'Starting safety NMFR data load.', {
-    hasRosterConnectionConfig: rosterMissing.length === 0,
-    tableName: SAFETY_EVENTS_TABLE_NAME,
-    rosterTableName: ROSTER_TABLE_NAME,
-    rosterConnectionSource
-  });
-
-  if (rosterMissing.length > 0) {
-    throw new Error(`Missing roster database environment variables: ${rosterMissing.join(', ')}`);
+// Grouped headcounts are shared by the card and workbook, including division exclusions.
+export function buildNmfrDataset({ events, headcounts, source, tableName }, resolveDivision) {
+  const months = new Map();
+  for (const row of headcounts) {
+    const period = Number(row.year) * 100 + Number(row.month);
+    const counts = months.get(period) ?? new Map();
+    months.set(period, counts);
+    const division = resolveDivision(row.division || 'Unmapped');
+    if (division != null) counts.set(division, (counts.get(division) ?? 0) + Number(row.employee_count));
   }
-
-  try {
-    const rosterPool = await getPool(rosterConfig, 'roster');
-
-    logDebug('safety', 'Loading safety events from Databricks and NMFR roster from SQL Server.', {
-      tableName: SAFETY_EVENTS_TABLE_NAME,
-      rosterTableName: ROSTER_TABLE_NAME,
-      rosterConnectionSource
-    });
-
-    const [monthlyCounts, defenseSystemsEmployeeCount] = await Promise.all([
-      readSafetyMonthlyCounts(),
-      readSafetyEmployeeCount(rosterPool)
-    ]);
-
-    if (defenseSystemsEmployeeCount <= 0) {
-      throw new Error(
-        `No ${DEFENSE_SYSTEMS_BUS_UNIT} employees were found in ${ROSTER_TABLE_NAME}.`
-      );
-    }
-
-    const payload = {
-      source: 'databricks',
-      tableName: SAFETY_EVENTS_TABLE_NAME,
-      rosterTableName: ROSTER_TABLE_NAME,
-      defenseSystemsEmployeeCount,
-      rowCount: monthlyCounts.length,
-      metrics: buildMetricPayloadsFromMonthlyCounts(monthlyCounts, defenseSystemsEmployeeCount)
-    };
-
-    logDebug('safety', 'Safety NMFR data load completed.', {
-      source: payload.source,
-      tableName: payload.tableName,
-      rosterTableName: payload.rosterTableName,
-      rosterConnectionSource,
-      rowCount: payload.rowCount,
-      defenseSystemsEmployeeCount,
-      duration: formatDuration(stopTimer())
-    });
-
-    return payload;
-  } catch (error) {
-    logError('safety', 'Safety NMFR data load failed.', error, {
-      tableName: SAFETY_EVENTS_TABLE_NAME,
-      rosterTableName: ROSTER_TABLE_NAME,
-      duration: formatDuration(stopTimer())
-    });
-
-    throw error;
+  const totals = new Map([...months].map(([period, counts]) =>
+    [period, [...counts.values()].reduce((sum, n) => sum + n, 0)]));
+  const observed = new Set();
+  const rows = [];
+  function add(row) {
+    const { year, month, division, site, near_miss_count } = row;
+    const period = year * 100 + month;
+    const employees = totals.get(period) ?? null;
+    const days = getWorkingDaysInMonth(year, month);
+    rows.push(createMetricRow('nmfr', year, month,
+      employees > 0 ? calculateNmfr(near_miss_count, employees, days) : null,
+      { division, site, near_miss_count, employee_count: employees, working_days: days }));
+    observed.add(period);
   }
+  for (const row of events) {
+    if (resolveDivision(row.division) != null) add(row);
+  }
+  for (const [period, employees] of totals) {
+    if (employees > 0 && !observed.has(period)) add({
+      year: Math.floor(period / 100), month: period % 100, division: '', site: '', near_miss_count: 0
+    });
+  }
+  return { months, payload: { rows, rowCount: rows.length, source, tableName, kpiId: NMFR_KPI_ID,
+    orgUnitName: INCIDENT_ORG_UNIT_NAME } };
 }
 
 export function getSafetyMetricPayload(safetyMetricsPayload, metricKey) {
@@ -409,8 +326,6 @@ export function getSafetyMetricPayload(safetyMetricsPayload, metricKey) {
   return {
     source: safetyMetricsPayload.source,
     tableName: safetyMetricsPayload.tableName,
-    rosterTableName: safetyMetricsPayload.rosterTableName,
-    defenseSystemsEmployeeCount: safetyMetricsPayload.defenseSystemsEmployeeCount,
     rowCount: metricPayload.rowCount,
     kpiId: metricPayload.kpiId,
     orgUnitName: INCIDENT_ORG_UNIT_NAME,

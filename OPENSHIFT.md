@@ -145,11 +145,6 @@ The server currently reads these SQL settings:
 - `database`
 - `user`
 - `password`
-- `ROSTER_SERVER`
-- `ROSTER_SCHEMA`
-- `ROSTER_DATABASE`
-- `ROSTER_USER`
-- `ROSTER_PASSWORD`
 - `ENTRA_APPLICATION_ID`
 - `ENTRA_OBJECT_ID`
 - `ENTRA_DIRECTORY_ID`
@@ -161,16 +156,6 @@ The server currently reads these SQL settings:
 
 `schema` is optional and defaults to `dbo`, but you should set it if your SQL objects live in a non-default schema.
 
-`RosterExtractFarm` can now come from a separate database connection using these env vars:
-
-- `ROSTER_SERVER`
-- `ROSTER_SCHEMA`
-- `ROSTER_DATABASE`
-- `ROSTER_USER`
-- `ROSTER_PASSWORD`
-
-If those are not set, roster falls back to the main SQL connection.
-
 For user identification, Microsoft Entra ID in Azure US Government authenticates users through an OAuth2 Proxy
 sidecar. The OpenShift Route and Service send browser traffic to OAuth2 Proxy on port `4180`;
 OAuth2 Proxy then forwards authenticated requests to Express on `127.0.0.1:8080`.
@@ -180,9 +165,7 @@ by OAuth2 Proxy, so all browser traffic must enter through the proxy-facing Serv
 The proxy forwards its delegated Microsoft Graph access token to Express without exposing it to the
 browser. Express uses that token only for the Azure US Government Graph `/me` endpoint, requesting
 `id`, `displayName`, `mail`, `userPrincipalName`, `employeeId`, and
-`onPremisesSamAccountName`. Roster lookup tries the on-premises SAM account name, employee ID, and
-forwarded identity fallbacks in order; each candidate is checked against both
-`RosterExtractFarm.NetworkID` and `RosterExtractFarm.MyID`.
+`onPremisesSamAccountName`. Graph employeeId supplies the preset MyID and onPremisesSamAccountName supplies the network login.
 
 The three Entra registration identifiers have different jobs:
 
@@ -211,8 +194,6 @@ Example deployment env wiring:
 envFrom:
   - secretRef:
       name: Supply
-  - secretRef:
-      name: RosterSupply
 ```
 
 The app accepts uppercase variants if your deployment tooling injects those instead.
@@ -289,7 +270,7 @@ oc patch service/SERVICE_NAME \
 The existing Route should continue pointing at that Service. OAuth2 Proxy must have
 `OAUTH2_PROXY_PASS_ACCESS_TOKEN=true`; both supplied proxy manifests set it. After rollout,
 `/headers` should report `Forwarded Access Token Present: Yes` and `Graph /me Succeeded: Yes`, then
-show which Graph value and roster column produced the final NetworkID and MyID. The token itself is
+show the Graph network login and employeeId. The token itself is
 always redacted. If the proxy is configured as external auth instead of the direct upstream used
 here, the equivalent `x_auth_request_*` headers are accepted by the backend.
 
@@ -304,8 +285,7 @@ oc logs deployment/DEPLOYMENT_NAME --all-containers=true --prefix=true --tail=20
 
 The first command must print `oauth2-proxy`. Through the public Route, `/oauth2/userinfo` should
 return the authenticated session email. `/headers` should report that an access token is present,
-whether Graph `/me` succeeded, the selected non-secret Graph profile fields, and the final roster
-match. If the app loads without an Entra redirect while no proxy session cookie exists, the Route or
+whether Graph `/me` succeeded, the selected non-secret Graph profile fields, and the resolved user identity. If the app loads without an Entra redirect while no proxy session cookie exists, the Route or
 Service is still bypassing OAuth2 Proxy.
 
 The sidecar emits standard, authentication, and request logs with an `X-Request-Id` correlation ID.
@@ -389,12 +369,9 @@ The API needs the same DBM, roster and Databricks access as the manual uploader,
 staging-table creation and snapshot replacement. Instances coordinate with a DBM application lock.
 Roster-only or hierarchy-only corrections can be published with the manual command.
 
-Duplicate roster records never multiply labor hours. Roster configuration/query
-errors are surfaced rather than falling back to the SQL roster.
+Duplicate roster records never multiply labor hours.
 
-**Approved use:** This Databricks roster table is for labor facility, division, and business unit attribution only.
-Do not reuse it for safety, headcount, identity, costs, or another metric. The
-separate SQL `RosterExtractFarm` use described above is unaffected.
+**Approved use:** The fiscal month-end roster is approved only for Labor Utilization attribution and the monthly standard-headcount denominator for Near Miss Frequency Rate (NMFR), including diagnostics for those uses.
 
 ## Dashboard presets in Databricks
 

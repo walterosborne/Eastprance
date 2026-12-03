@@ -1,41 +1,14 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 
-const rosterCalls = [];
-await mock.module('../sqlConnection.js', {
-  namedExports: {
-    getConnectionConfig: (scope) => {
-      assert.equal(scope, 'roster', 'incident and OTD reads must not require the default SQL connection');
-      return { config: { roster: true }, missing: [], source: 'roster' };
-    },
-    formatSqlIdentifier: (name) => name,
-    getPool: async (config, scope) => {
-      assert.equal(scope, 'roster');
-      assert.equal(config.roster, true);
-      return {
-        request: () => ({
-          input(name, value) {
-            assert.equal(name, 'busUnitLvl2NoCode');
-            assert.equal(value, 'Defense Systems');
-            return this;
-          },
-          query: async (statement) => {
-            rosterCalls.push(statement);
-            assert.match(statement, /COUNT\(DISTINCT/);
-            assert.match(statement, /RosterExtractFarm/);
-            return { recordset: [{ employee_count: '100' }] };
-          }
-        })
-      };
-    }
-  }
-});
 const { readOtdData } = await import('../otdRepository.js');
-const { readSafetyEventMetricsData, readSafetyNmfrData, getSafetyMetricPayload } = await import('../sifRepository.js');
+const { readSafetyEventMetricsData, readSafetyNmfrData, buildNmfrDataset, getSafetyMetricPayload } = await import('../sifRepository.js');
 const { executeDatabricksQuery } = await import('../databricksQuery.js');
 
 function connect(t) {
   for (const [name, value] of Object.entries({
+    DATABRICKS_LABOR_ROSTER_CATALOG: 'human_resources', DATABRICKS_LABOR_ROSTER_SCHEMA: 'mart',
+    DATABRICKS_LABOR_ROSTER_TABLE: 'roster_fiscal_month_end_non_sensitive',
     DATABRICKS_HOST: 'https://warehouse.example.test/',
     DATABRICKS_TOKEN: 'test-token',
     DATABRICKS_SQL_WAREHOUSE_ID: 'test-warehouse'
@@ -118,20 +91,31 @@ test('SIF and pSIF use Databricks monthly totals without a SQL connection', asyn
   assert.equal(payload.metrics.nmfr, undefined);
 });
 
-test('NMFR combines Databricks near misses with the existing SQL roster denominator', async (t) => {
+test('NMFR uses each fiscal snapshot, division exclusions and standard headcount only', async t => {
   connect(t);
-  const before = rosterCalls.length;
-  t.mock.method(globalThis, 'fetch', async () =>
-    Response.json(result(safetyColumns, [[2026, 1, 'DS Weapon Systems', 'Facility A', 0, 0, 4]])));
-  const payload = await readSafetyNmfrData();
-  const nmfr = getSafetyMetricPayload(payload, 'nmfr');
-  assert.equal(rosterCalls.length, before + 1);
-  assert.equal(nmfr.source, 'databricks');
-  assert.equal(nmfr.rosterTableName, 'RosterExtractFarm');
-  assert.equal(nmfr.defenseSystemsEmployeeCount, 100);
-  assert.equal(nmfr.rows[0].near_miss_count, 4);
-  assert.equal(nmfr.rows[0].working_days, 22);
-  assert.equal(nmfr.rows[0].actual_value, 45.45);
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const sql = JSON.parse(init.body).statement;
+    if (sql.includes('safety_events')) {
+      return Response.json(result(safetyColumns, [1, 2, 4].map(month => [2026, month, 'WS', 'A', 0, 0, 4])));
+    }
+    assert.match(sql, /FROM `human_resources`\.`mart`\.`roster_fiscal_month_end_non_sensitive`/);
+    assert.match(sql, /COUNT_IF\(is_standard_headcount = 1\)/);
+    assert.doesNotMatch(sql, /myid|worker_id|is_active/i);
+    return Response.json(result(['year', 'month', 'division', 'employee_count'], [
+      [2026, 1, 'WS', 100], [2026, 1, 'Excluded', 40], [2026, 2, 'WS', 200], [2026, 3, 'WS', 250]
+    ]));
+  });
+  const { payload, months } = buildNmfrDataset(await readSafetyNmfrData(), name => name === 'Excluded' ? null : name);
+  const rates = Object.fromEntries(payload.rows.map(row => [row.month, row.actual_value]));
+  assert.deepEqual(rates, { 1: 45.45, 2: 25, 3: 0, 4: null });
+  const { buildNmfrTestWorkbook } = await import('../diagnostics/nmfrReport.js');
+  const { default: XLSX } = await import('xlsx');
+  const book = XLSX.read(buildNmfrTestWorkbook(payload.rows, months, new Date('2026-04-15Z')));
+  const rows = XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]], { header: 1, defval: null });
+  assert.deepEqual(rows[0].slice(2), ['Total employees', 'WS', 'Working days']);
+  assert.deepEqual(rows.slice(-4).map(row => row.slice(1)), [
+    [4, 100, 100, 22], [8, 200, 200, 20], [8, 250, 250, 22], [12, null, null, 22]
+  ]);
 });
 
 test('Databricks failures propagate instead of showing local file data', async (t) => {

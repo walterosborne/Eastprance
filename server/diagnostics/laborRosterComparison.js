@@ -6,25 +6,6 @@ import {
   getLaborRosterConfig, readLaborRosterLookup, lookupMonthlyLaborFacility, isDefenseLaborRow, isWsLabor, resolveLaborFacility
 } from '../laborRosterDatabricksRepository.js';
 
-// Reproduce the former labor card's DefenseRoster and RosterByPerson rules.
-// Only return resolved IDs that actually occur in this labor extract.
-const LEGACY_ROSTER_SQL = `
-WITH DefenseRoster AS (
-    SELECT UPPER(LTRIM(RTRIM(ids.MyID))) AS MyID, loc.City, loc.State,
-           CONCAT_WS(', ', loc.City, loc.State) AS Facility
-    FROM dbo.rb_roster_transform AS r
-    CROSS APPLY (VALUES (r.Employee_MyID_NSR), (r.Employee_MyID_SR),
-                        (r.Employee_MyID_DM), (r.Employee_MyID_SAP)) AS ids(MyID)
-    CROSS APPLY (VALUES (NULLIF(LTRIM(RTRIM(r.Work_City_NSR)), ''),
-                         NULLIF(LTRIM(RTRIM(r.Work_State_NSR)), ''))) AS loc(City, State)
-    WHERE UPPER(r.Sector) LIKE '%DEFENSE%'
-      AND UPPER(loc.City) NOT IN ('UNKNOWN CITY', 'UNKNOWN', 'N/A')
-      AND UPPER(LTRIM(RTRIM(ids.MyID))) IN (SELECT value FROM OPENJSON(@laborIds))
-)
-SELECT MyID AS my_id, MIN(City) AS city, MIN(State) AS state
-FROM DefenseRoster GROUP BY MyID HAVING MIN(Facility) = MAX(Facility);`;
-
-
 async function explainEmptyExtract(dbm) {
   const { recordset: [counts] } = await dbm.request().query(`
     SELECT COUNT_BIG(*) AS raw_rows,
@@ -48,17 +29,6 @@ function sqlTarget(config) {
 
 function failureCode(error) {
   return /^[A-Z0-9_]{1,40}$/.test(error?.code) ? error.code : 'request failed';
-}
-
-async function readLegacyRoster(config, ids) {
-  if (!config.server || !config.database || !config.user || !config.password) {
-    const error = new Error('Missing old roster connection settings.');
-    error.code = 'OLD_ROSTER_CONFIG_MISSING';
-    throw error;
-  }
-  const pool = await getPool(config, 'labor-test-legacy');
-  const result = await pool.request().input('laborIds', JSON.stringify(ids)).query(LEGACY_ROSTER_SQL);
-  return new Map(result.recordset.map(row => [norm(row.my_id), row]));
 }
 
 function emptyBucket() {
@@ -263,7 +233,7 @@ export async function renderLaborRosterComparison() {
     ({ recordset: rows } = await dbm.request().query(LABOR_UTILIZATION_NEW_DBM_QUERY));
   } catch (error) {
     throw new Error('Shared DBM labor extract failed (' + failureCode(error) + ') at ' + sqlTarget(config)
-      + '. Neither roster lookup ran.');
+      + '.');
   }
   const divisionLookup = await getDivisionGroupings();
   const candidateCount = rows.length;
@@ -275,49 +245,12 @@ export async function renderLaborRosterComparison() {
     const id = norm(row.my_id);
     if (id) { distinctIds.add(id); withId++; }
   }
-  // Labor actuals and the old roster have independent SQL connections.
-  const oldRosterConfig = {
-    server: process.env.oldrosterserver,
-    database: process.env.oldrosterdatabase,
-    user: process.env.oldrosteruser,
-    password: process.env.oldrosterpassword,
-    requestTimeout: 120000
-  };
-  const methods = [
-    {
-      label: 'Old SQL roster', slug: 'old',
-      load: () => readLegacyRoster(oldRosterConfig, [...distinctIds]),
-      resolve: (row, lookup) => lookup.get(norm(row.my_id)),
-      failureHint: 'Target: ' + sqlTarget(oldRosterConfig)
-        + '. Required connection settings: oldrosterserver / oldrosterdatabase / oldrosteruser / oldrosterpassword.'
-        + ' Check access to dbo.rb_roster_transform in the configured old roster database.'
-    },
-    {
-      label: 'New monthly roster', slug: 'new',
-      load: () => monthlyRoster,
-      resolveDivision: (row, lookup) => lookupMonthlyLaborFacility(row, lookup.divisions || new Map()),
-      resolve: resolveLaborFacility,
-      failureHint: 'Check the configured Databricks roster table and warehouse access. DIVISION_LOOKUP_MISSING means laborRosterDatabricksRepository.js must be updated together with this diagnostic.'
-    }
-  ];
-  const results = await Promise.all(methods.map(async method => {
-    let lookup;
-    try {
-      lookup = withId ? await method.load() : new Map();
-      if (withId && method.resolveDivision && !(lookup.divisions instanceof Map)) {
-        const error = new Error('Division lookup missing from roster repository.');
-        error.code = 'DIVISION_LOOKUP_MISSING';
-        throw error;
-      }
-    } catch (error) {
-      return { ...method, failure: failureCode(error) };
-    }
-    const summary = summarize(rows, row => method.resolve(row, lookup),
-      method.resolveDivision && (row => method.resolveDivision(row, lookup)),
-      row => !norm(row.my_id) ? 'Blank labor MyID' : lookupMonthlyLaborFacility(row, lookup.unmappedCauses) || 'No roster row for MyID and labor month', divisionLookup);
-    if (method.slug === 'new') summary.investigation = await investigateLabor(rows, lookup, dbm, divisionLookup);
-    return { ...method, size: lookup.size, divisionDiagnostics: lookup.divisionDiagnostics, summary };
-  }));
+  const lookup = monthlyRoster;
+  const summary = summarize(rows, row => resolveLaborFacility(row, lookup),
+    row => lookupMonthlyLaborFacility(row, lookup.divisions),
+    row => !norm(row.my_id) ? 'Blank labor MyID' : lookupMonthlyLaborFacility(row, lookup.unmappedCauses) || 'No roster row for MyID and labor month',
+    divisionLookup);
+  summary.investigation = await investigateLabor(rows, lookup, dbm, divisionLookup);
   const report = ['[labor-test] ' + new Date().toISOString(),
     'Shared DBM labor extract: ' + rows.length + ' grouped rows',
     'Rows with MyID: ' + withId + ' / ' + rows.length + ' (' + distinctIds.size + ' distinct IDs)'];
@@ -330,50 +263,27 @@ export async function renderLaborRosterComparison() {
   } else if (!withId) {
     report.push('Finding: Every grouped row has a blank MyID.');
   }
-  if (!withId) {
-    report.push('Both roster lookups skipped: no labor IDs to match.');
-  } else {
-    const firstSummary = results.find(result => result.summary)?.summary;
-    if (firstSummary) {
-      const months = [...firstSummary.months.keys()].sort();
-      report.push('Labor months: ' + months[0] + ' through ' + months.at(-1));
-    }
-    for (const result of results) {
-      if (result.failure) {
-        report.push(result.label + ' unavailable (' + result.failure + '). ' + result.failureHint);
-        continue;
-      }
-      if (result.divisionDiagnostics) {
-        const stats = result.divisionDiagnostics;
-        report.push('Roster division: ' + stats.populated + ' / ' + stats.rows
-          + ' returned snapshot rows populated; ' + stats.resolved + ' employee/month divisions resolved.');
-      }
-      const { total } = result.summary;
-      const keys = result.slug === 'old' ? 'unambiguous Defense MyIDs' : 'eligible MyID/month keys';
-      report.push(result.label + ': ' + result.size + ' ' + keys + ', ' + total.matchedRows
-        + ' / ' + total.rows + ' labor rows matched');
-      if (result.slug === 'new' && result.size && !total.matchedRows) {
-        report.push('Monthly facilities exist, but none matches the exact employee and labor month.');
-      }
-    }
+  if (rows.length) {
+    const months = [...summary.months.keys()].sort();
+    report.push('Labor months: ' + months[0] + ' through ' + months.at(-1));
+    const stats = lookup.divisionDiagnostics;
+    if (stats) report.push('Roster division: ' + stats.populated + ' / ' + stats.rows
+      + ' returned snapshot rows populated; ' + stats.resolved + ' employee/month divisions resolved.');
   }
   // Never include login values, employee IDs or raw driver messages in the shareable summary.
   const debugText = report.join('\n');
   console.info(debugText);
   const escapedDebug = debugText.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  const body = results.map(({ label, slug, summary }) => {
-    if (!summary) return `<tr><th scope="row">${label}</th><td colspan="4">Unavailable (see debug summary)</td></tr>`;
-    const v = summary.total;
-    return `<tr><th scope="row">${label}</th><td>${v.matchedRows.toLocaleString('en-US')} / ${v.rows.toLocaleString('en-US')}</td>
-      <td>${displayPct(v.matchedRows, v.rows)}</td><td>${displayPct(v.matchedHours, v.hours)}</td>
-      <td><a download="labor-facility-${slug}.xlsx" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${workbook(summary)}">Download ${label} Excel</a></td></tr>`;
-  }).join('');
+  const v = summary.total;
+  const body = `<tr><th scope="row">Fiscal month-end roster</th><td>${v.matchedRows.toLocaleString('en-US')} / ${v.rows.toLocaleString('en-US')}</td>
+    <td>${displayPct(v.matchedRows, v.rows)}</td><td>${displayPct(v.matchedHours, v.hours)}</td>
+    <td><a download="labor-facility-new.xlsx" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${workbook(summary)}">Download facility coverage workbook</a></td></tr>`;
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Labor facility coverage</title><style>body{font:16px system-ui;margin:4vw;color:#172536}table{border-collapse:collapse}th,td{padding:.8rem;text-align:left;border-bottom:1px solid #ccc}a{display:inline-block;background:#164d75;color:white;padding:.45rem .8rem;border-radius:.3rem}p{max-width:78ch}</style>
-    <main><h1>Labor facility coverage</h1><p>Both methods use the same ${rows.length.toLocaleString('en-US')} DBM labor rows, grouped by employee, month, division, business unit, cost center and labor category. Extracted ${new Date().toISOString().slice(0,16).replace('T',' ')} UTC.</p>
+    <main><h1>Labor facility coverage</h1><p>Coverage uses ${rows.length.toLocaleString('en-US')} DBM labor rows, grouped by employee, month, division, business unit, cost center and labor category. Extracted ${new Date().toISOString().slice(0,16).replace('T',' ')} UTC.</p>
     <section><h2>Debug summary</h2><pre style="white-space:pre-wrap">${escapedDebug}</pre></section>
     <table><thead><tr><th>Method</th><th>Matched / total rows</th><th>Rows matched</th><th>Hours matched</th><th>Workbook</th></tr></thead><tbody>${body}</tbody></table>
-    <p>In the New monthly roster workbook, “Division agreement” shows same-division rows as a percentage of all grouped labor rows in each hierarchy division, including rows with a missing roster division. A missing hierarchy division has no agreement rate.</p>
+    <p>In the fiscal month-end roster workbook, “Division agreement” shows same-division rows as a percentage of all grouped labor rows in each hierarchy division, including rows with a missing roster division. A missing hierarchy division has no agreement rate.</p>
     <p>Hour percentages weight each grouped row by the absolute value of its entered hours. Facilities are ordered by hours, with (Unknown) last. Every share includes unknowns in its denominator. Blank percentages mean the denominator was zero.</p></main></html>`;
 }
 

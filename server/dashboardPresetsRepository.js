@@ -66,7 +66,10 @@ async function queryPresetsForUser(myId) {
   return rows.map(normalizePresetRow);
 }
 
+const missingPresetId = 'Microsoft Graph did not supply an employeeId for your presets.';
+
 export async function readDashboardPresetsOverview(currentUser) {
+  if (!currentUser.my_id) return { storageAvailable: false, storageMessage: missingPresetId, presets: [] };
   const stopTimer = createTimer();
   try {
     const presets = await queryPresetsForUser(currentUser.my_id);
@@ -90,6 +93,11 @@ export async function readDashboardPresetsOverview(currentUser) {
 }
 
 export async function saveDashboardPreset(currentUser, slot, name, state) {
+  if (!currentUser.my_id) {
+    const error = new Error(missingPresetId);
+    error.statusCode = 422;
+    throw error;
+  }
   const stopTimer = createTimer();
   const presetSlot = validatePresetSlot(slot);
   const presetName = normalizeText(name) || `Preset ${presetSlot}`;

@@ -44,26 +44,6 @@ function getPrimaryConnectionConfigFromEnv() {
   return config;
 }
 
-function getRosterConnectionConfigFromEnv() {
-  return {
-    server: getFirstDefinedEnvValue('roster_server', 'ROSTER_SERVER'),
-    database: getFirstDefinedEnvValue('roster_database', 'ROSTER_DATABASE'),
-    user: getFirstDefinedEnvValue('roster_user', 'ROSTER_USER'),
-    password: getFirstDefinedEnvValue('roster_password', 'ROSTER_PASSWORD'),
-    schema: (
-      getFirstDefinedEnvValue(
-        'roster_schema',
-        'ROSTER_SCHEMA',
-        'roster_sql_schema',
-        'ROSTER_SQL_SCHEMA',
-        'roster_database_schema',
-        'ROSTER_DATABASE_SCHEMA'
-      ) || 'dbo'
-    ),
-    source: 'prefixed-env'
-  };
-}
-
 function getDbmConnectionConfigFromEnv() {
   const configuredRequestTimeout = Number(
     getFirstDefinedEnvValue('dbmrequesttimeout', 'DBMREQUESTTIMEOUT')
@@ -184,31 +164,11 @@ export function getConnectionConfig(connectionName = 'default') {
     };
   }
 
-  if (connectionName !== 'roster') {
-    const missing = getMissingConnectionFields(defaultConfig);
-
-    return {
-      connectionName: 'default',
-      config: defaultConfig,
-      missing,
-      source: 'env'
-    };
-  }
-
-  const rosterConfig = getRosterConnectionConfigFromEnv();
-  const missing = getMissingConnectionFields(rosterConfig, 'roster_');
-
   return {
-    connectionName: 'roster',
-    config: {
-      server: rosterConfig.server,
-      database: rosterConfig.database,
-      user: rosterConfig.user,
-      password: rosterConfig.password,
-      schema: rosterConfig.schema || 'dbo'
-    },
-    missing,
-    source: rosterConfig.source
+    connectionName: 'default',
+    config: defaultConfig,
+    missing: getMissingConnectionFields(defaultConfig),
+    source: 'env'
   };
 }
 

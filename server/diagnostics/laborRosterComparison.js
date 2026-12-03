@@ -1,3 +1,4 @@
+import { getDivisionGroupings, groupedDivision } from '../divisionGroupingsRepository.js';
 import XLSX from 'xlsx';
 import { getConnectionConfig, getPool } from '../sqlConnection.js';
 import { LABOR_UTILIZATION_NEW_DBM_QUERY, LABOR_PERIOD_SQL } from '../dbmQueries/laborUtilizationNewQuery.js';
@@ -78,7 +79,7 @@ function bucketFor(map, key) {
   return map.get(key);
 }
 
-function summarize(rows, resolve, resolveDivision, resolveCause) {
+function summarize(rows, resolve, resolveDivision, resolveCause, divisionLookup) {
   const total = emptyBucket();
   const facilities = new Map([[unknown, emptyBucket()]]);
   const months = new Map();
@@ -95,7 +96,7 @@ function summarize(rows, resolve, resolveDivision, resolveCause) {
     if (divisions) {
       const hierarchyDivision = norm(row.division) || unknown;
       if (!matched) {
-        const key = JSON.stringify([hierarchyDivision, resolveCause(row)]);
+        const key = JSON.stringify([groupedDivision(hierarchyDivision, divisionLookup), resolveCause(row)]);
         causes.set(key, (causes.get(key) || 0) + 1);
       }
       const rosterDivision = norm(resolveDivision(row)) || unknown;
@@ -106,7 +107,7 @@ function summarize(rows, resolve, resolveDivision, resolveCause) {
     add(bucketFor(facilities, facility), hours, matched);
     add(bucketFor(months, row.year + '-' + String(row.month).padStart(2, '0')), hours, matched);
   }
-  return { total, facilities, months, divisions, causes };
+  return { total, facilities, months, divisions, causes, divisionLookup };
 }
 
 function appendSheet(book, name, headers, rows, pctColumns) {
@@ -121,7 +122,7 @@ function appendSheet(book, name, headers, rows, pctColumns) {
   XLSX.utils.book_append_sheet(book, sheet, name);
 }
 
-async function investigateLabor(rows, lookup, dbm) {
+async function investigateLabor(rows, lookup, dbm, divisionLookup) {
   const cwi = new Map();
   const ws = new Map();
   const wsLatest = new Map();
@@ -131,7 +132,7 @@ async function investigateLabor(rows, lookup, dbm) {
     const division = norm(row.division).replace(/^DS\s+/, '');
     const id = norm(row.my_id);
     const month = row.year + '-' + String(row.month).padStart(2, '0');
-    const assignedDivision = norm(lookupMonthlyLaborFacility(row, rosterDivisions) ?? row.division) || unknown;
+    const assignedDivision = norm(groupedDivision(lookupMonthlyLaborFacility(row, rosterDivisions) ?? row.division, divisionLookup)) || unknown;
     const counts = matchCounts.get(assignedDivision) ?? { rows: 0, exact: 0, historical: 0, remote: 0 };
     const monthly = lookupMonthlyLaborFacility(row, lookup);
     const facility = monthly ?? resolveLaborFacility(row, lookup);
@@ -200,7 +201,7 @@ function workbook(summary) {
       [month, v.rows, v.matchedRows, percent(v.matchedRows, v.rows), v.hours / 100,
         v.matchedHours / 100, percent(v.matchedHours, v.hours)]), [3, 6]);
   if (divisions) {
-    const divisionKey = value => norm(value).replace(/^DS\s+/, '').replace(/\s+/g, ' ');
+    const divisionKey = value => norm(groupedDivision(value, summary.divisionLookup)).replace(/^DS\s+/, '').replace(/\s+/g, ' ');
     const missingKeys = new Set(['', unknown.toUpperCase(), 'UNMAPPED', 'UNKNOWN', 'N/A']);
     const byHierarchy = new Map();
     const pairs = [...divisions].sort(([a, x], [b, y]) => y.hours - x.hours || a.localeCompare(b));
@@ -264,6 +265,7 @@ export async function renderLaborRosterComparison() {
     throw new Error('Shared DBM labor extract failed (' + failureCode(error) + ') at ' + sqlTarget(config)
       + '. Neither roster lookup ran.');
   }
+  const divisionLookup = await getDivisionGroupings();
   const candidateCount = rows.length;
   const monthlyRoster = await readLaborRosterLookup(getLaborRosterConfig(), rows, { includeDivision: true });
   rows = rows.filter(row => isDefenseLaborRow(row, monthlyRoster));
@@ -312,8 +314,8 @@ export async function renderLaborRosterComparison() {
     }
     const summary = summarize(rows, row => method.resolve(row, lookup),
       method.resolveDivision && (row => method.resolveDivision(row, lookup)),
-      row => !norm(row.my_id) ? 'Blank labor MyID' : lookupMonthlyLaborFacility(row, lookup.unmappedCauses) || 'No roster row for MyID and labor month');
-    if (method.slug === 'new') summary.investigation = await investigateLabor(rows, lookup, dbm);
+      row => !norm(row.my_id) ? 'Blank labor MyID' : lookupMonthlyLaborFacility(row, lookup.unmappedCauses) || 'No roster row for MyID and labor month', divisionLookup);
+    if (method.slug === 'new') summary.investigation = await investigateLabor(rows, lookup, dbm, divisionLookup);
     return { ...method, size: lookup.size, divisionDiagnostics: lookup.divisionDiagnostics, summary };
   }));
   const report = ['[labor-test] ' + new Date().toISOString(),

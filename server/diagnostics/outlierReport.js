@@ -1,3 +1,4 @@
+import { applyDivisionGroupingsToPayload } from '../divisionGroupingsRepository.js';
 import XLSX from 'xlsx-js-style';
 import { getCachedSqlDataset } from '../sqlDatasetCache.js';
 import { readLaborUtilizationNewData } from '../laborUtilizationNewRepository.js';
@@ -26,7 +27,8 @@ const cards = [
 
 async function readCardReport({ key, facilityScope = key, title, format, read }, lastCompletedMonth) {
   try {
-    const { rows } = await applyFacilityGroupingsToPayload(await read(), facilityScope);
+    const facilities = await applyFacilityGroupingsToPayload(await read(), facilityScope);
+    const { rows } = await applyDivisionGroupingsToPayload(facilities);
     const scope = rows.filter(row => isScorecardSourceRow(row, key));
     const points = buildCardMonthlyPoints(scope, key, lastCompletedMonth);
     const { minAbsoluteChange, minRelativeChange } = getCardMonthConfig(key);

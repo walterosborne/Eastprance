@@ -210,18 +210,18 @@ export async function readNmfrDivisionHeadcounts() {
   const table = formatSqlIdentifier(ROSTER_TABLE_NAME, config);
   const result = await pool.request().input('sector', DEFENSE_SYSTEMS_BUS_UNIT).query(`
     WITH roster AS (
-      SELECT NULLIF(LTRIM(RTRIM([MyID])), '') AS employee,
+      SELECT DISTINCT NULLIF(LTRIM(RTRIM([MyID])), '') AS employee,
              NULLIF(LTRIM(RTRIM([BusUnitLvl3NoCode])), '') AS division
       FROM ${table}
       WHERE [BusUnitLvl2NoCode] = @sector
     ), assignments AS (
-      SELECT employee,
-             CASE WHEN COUNT(DISTINCT division) > 1 THEN 'Multiple divisions'
-                  ELSE COALESCE(MAX(division), 'Unmapped') END AS division
+      SELECT employee, CONCAT('[', STRING_AGG(
+        CASE WHEN division IS NOT NULL THEN CAST(CONCAT('"', STRING_ESCAPE(division, 'json'), '"') AS nvarchar(max)) END,
+        ',') WITHIN GROUP (ORDER BY division), ']') AS division_names
       FROM roster WHERE employee IS NOT NULL GROUP BY employee
     )
-    SELECT division, COUNT(*) AS employee_count
-    FROM assignments GROUP BY division ORDER BY division;
+    SELECT division_names, COUNT(*) AS employee_count
+    FROM assignments GROUP BY division_names;
   `);
   if (!result.recordset.length) throw new Error('No Defense Systems employees found in NMFR roster.');
   return result.recordset;

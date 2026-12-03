@@ -255,7 +255,7 @@ function buildCardMonthlyPoints(rows, metricKey, lastCompletedMonth = getLastCom
 const safetyKpis = { sif: SIF_KPI_ID, potentialSif: POTENTIAL_SIF_KPI_ID, nmfr: NMFR_KPI_ID };
 
 export function isScorecardSourceRow(row, metricKey, divisionField = 'division') {
-  if (divisionField && isExcludedDivision(row[divisionField])) return false;
+  if (divisionField && (isExcludedDivision(row[divisionField]) || isExcludedDivision(row.__division_original))) return false;
   const kpi = safetyKpis[metricKey];
   return kpi === undefined || (Number(row.kpi_id) === kpi
     && String(row.org_unit_name ?? '').trim() === INCIDENT_ORG_UNIT_NAME);

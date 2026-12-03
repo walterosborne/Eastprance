@@ -79,6 +79,7 @@ import {
   parseMetricInfoInlineText
 } from './metricInfo';
 import { getMetricGoalLine } from './metricGoals';
+import { groupPresetDivisions } from './divisionPresetUtils.js';
 import { SITE_BRANDING } from './siteBranding';
 import DatabricksRawComparisonCard from './DatabricksRawComparisonCard';
 import {
@@ -8439,7 +8440,7 @@ export default function App() {
     });
   };
 
-  const handleLoadPreset = () => {
+  const handleLoadPreset = async () => {
     if (!selectedPreset?.state) {
       setPresetStatus({
         kind: 'error',
@@ -8448,7 +8449,14 @@ export default function App() {
       return;
     }
 
-    applyDashboardPresetState(selectedPreset.state, selectedPreset.name);
+    let state = selectedPreset.state;
+    try {
+      const { aliases } = await fetchApiJson('division-groupings', '/api/division-groupings');
+      state = groupPresetDivisions(state, aliases);
+    } catch (error) {
+      logClientDebug('presets', 'Using saved division labels because groupings are unavailable.');
+    }
+    applyDashboardPresetState(state, selectedPreset.name);
   };
 
   const handleSavePreset = async () => {

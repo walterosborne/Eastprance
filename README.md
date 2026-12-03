@@ -6,8 +6,10 @@ The scorecard reports monthly cost, labor, quality, delivery, and safety metrics
 
 1. In OpenShift, OAuth2 Proxy handles sign-in through Microsoft Entra ID and forwards the request to Express. Express serves the compiled React app and its API. During local development, Vite serves the client and proxies API requests to Express.
 2. The React app requests each metric from its API route. The route selects a server-side loader, which reads the source data or retrieves a previously loaded dataset. The route registrations in [server/index.js](server/index.js) show which loaders are active.
-3. Before sending rows to the client, the API applies the facility and business unit mappings for that dataset. Facility mapping removes excluded sites and retains the original facility name when assigning a group. [Facility grouping logic](server/facilityGroupingsRepository.js)
+3. Before sending rows to the client, the API applies the facility, business unit, and division mappings for that dataset. Facility mapping removes excluded sites and retains the original facility name when assigning a group. [Facility grouping logic](server/facilityGroupingsRepository.js)
 4. The client filters the returned rows and builds the monthly series for each card. This separates two common investigations. If a facility is missing from the API response, trace the loader and mappings. If it is present but the chart total looks wrong, trace the active filters and monthly calculation. [Dashboard](client/src/App.jsx) · [Monthly metric calculations](shared/scorecardMonths.mjs)
+
+Division labels come from the Databricks `analytics.divisions` table (Id, Name). Each `analytics.divisiongroupings` row links a source label (Original) to a DivisionId. Run [the Databricks setup script](server/sql/create_qmi_division_groupings_databricks.sql) to create both tables and map HQ to Sector HQ. Canonical names match directly. Unlisted labels keep their source names. Changes are picked up on a fresh scorecard request after the five-minute lookup cache expires. The Division filter, division headings in the BU filter, and card breakdowns use the same labels.
 
 Filter presets are stored separately from metric data. The API uses the signed-in user's MyID to read and save up to three named presets in Databricks. [Preset storage](server/dashboardPresetsRepository.js)
 

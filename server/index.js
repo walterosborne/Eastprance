@@ -44,6 +44,7 @@ import {
   applyFacilityGroupingsToPayload,
   readFacilityGroupingHierarchy
 } from './facilityGroupingsRepository.js';
+import { applyDivisionGroupingsToPayload, getDivisionGroupings, groupedDivision } from './divisionGroupingsRepository.js';
 import { applyBuGroupingsToPayload, readBuGroupingTitles } from './buGroupingsRepository.js';
 import { readLaborDatabricksData } from './laborDatabricksRepository.js';
 import { readLaborUtilizationData } from './laborUtilizationRepository.js';
@@ -185,7 +186,17 @@ app.get('/nmfr-test', async (req, res) => {
       readNmfrDivisionHeadcounts()
     ]);
     const grouped = await applyFacilityGroupingsToPayload(getSafetyMetricPayload(payload, 'nmfr'), 'nmfr');
-    const workbook = buildNmfrTestWorkbook(grouped.rows, headcounts);
+    const lookup = await getDivisionGroupings();
+    const divisionCounts = new Map();
+    for (const row of headcounts) {
+      const names = new Set(JSON.parse(row.division_names).map(name => groupedDivision(name, lookup)));
+      const division = names.size > 1 ? 'Multiple divisions' : [...names][0] ?? 'Unmapped';
+      divisionCounts.set(division, (divisionCounts.get(division) ?? 0) + Number(row.employee_count));
+    }
+    const counts = [...divisionCounts].sort(([a], [b]) => a.localeCompare(b))
+      .map(([division, employee_count]) => ({ division, employee_count }));
+    const divisions = await applyDivisionGroupingsToPayload(grouped);
+    const workbook = buildNmfrTestWorkbook(divisions.rows, counts);
     return res.attachment('qmi-nmfr-monthly.xlsx').send(workbook);
   } catch (error) {
     logError('nmfr-test', 'Unable to generate NMFR report.', error);
@@ -212,7 +223,9 @@ app.get('/requirements-test', async (req, res) => {
     const facilities = await applyFacilityGroupingsToPayload({ rows: payload.rows }, card.scope);
     const grouped = await applyBuGroupingsToPayload(facilities, card.scope);
     if (grouped.businessUnitGroupingWarning) throw new Error(grouped.businessUnitGroupingWarning);
-    const workbook = buildRequirementsWorkbook(card, grouped.rows);
+    const divisions = await applyDivisionGroupingsToPayload(grouped);
+    if (divisions.divisionGroupingWarning) throw new Error(divisions.divisionGroupingWarning);
+    const workbook = buildRequirementsWorkbook(card, divisions.rows);
     return res.attachment(`qmi-1.0-${card.id}-mapping.xlsx`).send(workbook);
   } catch (error) {
     logError('requirements-test', 'Unable to generate the requirements workbook.', error);
@@ -276,7 +289,8 @@ async function sendDatasetResponse(request, response, scope, loadDataset, failur
   try {
     const payload = await loadDataset();
     const facilityGroupedPayload = await applyFacilityGroupingsToPayload(payload, scope);
-    const groupedPayload = await applyBuGroupingsToPayload(facilityGroupedPayload, scope);
+    const buGroupedPayload = await applyBuGroupingsToPayload(facilityGroupedPayload, scope);
+    const groupedPayload = await applyDivisionGroupingsToPayload(buGroupedPayload);
 
     logDebug(scope, `Request #${request.requestId ?? 'n/a'} loaded dataset.`, {
       source: groupedPayload.source,
@@ -307,6 +321,15 @@ app.get('/api/facility-groupings', async (request, response) => {
     readFacilityGroupingHierarchy,
     'Unable to read facility groupings.'
   );
+});
+
+app.get('/api/division-groupings', async (_request, response) => {
+  try {
+    response.json({ aliases: Object.fromEntries(await getDivisionGroupings()) });
+  } catch (error) {
+    logError('division-groupings', 'Unable to read division groupings.', error);
+    response.status(503).json({ message: 'Unable to read division groupings.' });
+  }
 });
 
 app.get('/api/bu-groupings', async (request, response) => {
@@ -649,7 +672,8 @@ if (CONTROLLABLE_COSTS_DATABRICKS_DATASET_ENABLED) {
           readControllableCostsNewData(),
           getCachedSqlDataset('controllable-costs-databricks-raw')
         ]);
-        response.json(buildCostTestDiagnostics(sqlDataset, rawDataset));
+        const lookup = await getDivisionGroupings();
+        response.json(buildCostTestDiagnostics(sqlDataset, rawDataset, name => groupedDivision(name, lookup)));
       } catch (error) {
         logError('cost-test', 'Unable to build cost comparison.', error);
         response.status(500).json({ message: 'Cost comparison failed.', error: error.message });

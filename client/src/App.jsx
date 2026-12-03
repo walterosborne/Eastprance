@@ -6020,8 +6020,13 @@ export default function App() {
 
         const presets = Array.isArray(payload?.presets) ? payload.presets : [];
 
+        const currentUser = payload?.currentUser ?? null;
+        if (currentUser?.identity_source === 'entra-graph') {
+          console.log('[QMI] Entra email:', currentUser.email || '(unavailable)');
+        }
+
         setDashboardPresetsState({
-          currentUser: payload?.currentUser ?? null,
+          currentUser,
           presets,
           loading: false,
           error: '',
@@ -8022,8 +8027,12 @@ export default function App() {
     dashboardPresetsState.storageAvailable &&
     Boolean(dashboardPresetsState.currentUser?.my_id) &&
     !isSavingPreset;
-  const presetUserLabel = dashboardPresetsState.currentUser
-    ? `${dashboardPresetsState.currentUser.name} (${dashboardPresetsState.currentUser.my_id})`
+  const presetUser = dashboardPresetsState.currentUser;
+  const displayName = presetUser?.identity_source === 'hardcoded-fallback'
+    ? presetUser.name
+    : presetUser?.displayName;
+  const presetUserLabel = presetUser
+    ? [displayName, displayName ? `(${presetUser.my_id})` : presetUser.my_id].filter(Boolean).join(' ')
     : 'Loading user...';
   const presetMessage =
     dashboardPresetsState.error

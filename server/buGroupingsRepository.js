@@ -71,10 +71,11 @@ async function loadBuGroupings() {
           TRIM(COALESCE(CAST(businessUnit.\`Name\` AS STRING), '')) AS \`group\`,
           0 AS is_canonical, COALESCE(source.Excluded, false) AS excluded
         FROM \`integrated_operations_dev\`.\`analytics\`.\`bugroupings\` AS source
-        INNER JOIN \`integrated_operations_dev\`.\`analytics\`.\`businessunits\` AS businessUnit
+        LEFT JOIN \`integrated_operations_dev\`.\`analytics\`.\`businessunits\` AS businessUnit
           ON businessUnit.\`Id\` = source.\`BusinessUnitId\`
         WHERE NULLIF(TRIM(CAST(source.\`Original\` AS STRING)), '') IS NOT NULL
-          AND NULLIF(TRIM(CAST(businessUnit.\`Name\` AS STRING)), '') IS NOT NULL
+          AND (NULLIF(TRIM(CAST(businessUnit.\`Name\` AS STRING)), '') IS NOT NULL
+            OR (source.\`BusinessUnitId\` IS NULL AND source.Excluded = true))
         UNION ALL
         SELECT
           TRIM(CAST(businessUnit.\`Name\` AS STRING)) AS original,
@@ -120,12 +121,24 @@ async function loadBuGroupings() {
       entries.push({ original, group });
     });
 
-    const excluded = new Set(rows.filter(row => String(row.excluded).toLowerCase() === 'true')
-      .map(row => normalizeLookupKey(row.group)));
-    const groups = buildHierarchy(entries.filter(entry => !excluded.has(normalizeLookupKey(entry.group))));
+    const excludedGroups = new Set();
+    const excludedOriginals = new Set();
+    for (const row of rows) {
+      if (String(row.excluded).toLowerCase() !== 'true') continue;
+      if (row.group) {
+        excludedGroups.add(normalizeLookupKey(row.group));
+      } else {
+        excludedOriginals.add(normalizeLookupKey(row.original));
+      }
+    }
+
+    const groups = buildHierarchy(entries.filter(({ original, group }) =>
+      !excludedOriginals.has(normalizeLookupKey(original)) && !excludedGroups.has(normalizeLookupKey(group))
+    ));
     const payload = {
       lookup,
-      excluded,
+      excludedOriginals,
+      excludedGroups,
       entries,
       groups,
       rowCount: rows.length,
@@ -200,9 +213,9 @@ export async function applyBuGroupingsToPayload(payload, scope) {
     return payload;
   }
 
-  let lookup, excluded;
+  let lookup, excludedGroups, excludedOriginals;
   try {
-    ({ lookup, excluded } = await getBuGroupings());
+    ({ lookup, excludedGroups, excludedOriginals } = await getBuGroupings());
   } catch (error) {
     logError('bu-groupings', 'BU groupings unavailable; retaining source BU labels.', error, { scope });
     return { ...payload, businessUnitGroupingWarning: 'BU groupings unavailable.' };
@@ -210,9 +223,10 @@ export async function applyBuGroupingsToPayload(payload, scope) {
   let mappedValueCount = 0;
   const unmatchedBusinessUnits = new Set();
 
-  const included = excluded.size ? payload.rows.filter(row => !businessUnitFields.some(field => {
+  const included = (excludedGroups.size || excludedOriginals.size) ? payload.rows.filter(row => !businessUnitFields.some(field => {
     const name = normalizeLookupKey(row[field]);
-    return excluded.has(normalizeLookupKey(lookup.get(name) ?? name));
+    const original = normalizeLookupKey(row.__business_unit_original) || name;
+    return excludedOriginals.has(original) || excludedGroups.has(normalizeLookupKey(lookup.get(name) ?? name));
   })) : payload.rows;
   const rows = included.map((row) => {
     let groupedRow = row;

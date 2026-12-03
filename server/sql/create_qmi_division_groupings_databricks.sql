@@ -10,18 +10,21 @@ CREATE TABLE IF NOT EXISTS integrated_operations_dev.analytics.divisiongroupings
 ) USING DELTA;
 
 MERGE INTO integrated_operations_dev.analytics.divisions AS target
-USING (VALUES ('C2 & Weapons Integration'), ('Sector HQ'),
-              ('Strategic Deterrent Systems'), ('Weapon Systems')) AS seed(Name)
+USING (
+  SELECT 'C2 & Weapons Integration' AS Name
+  UNION ALL SELECT 'Sector HQ'
+  UNION ALL SELECT 'Strategic Deterrent Systems'
+  UNION ALL SELECT 'Weapon Systems'
+) AS seed
 ON lower(trim(target.Name)) = lower(trim(seed.Name))
 WHEN NOT MATCHED THEN INSERT (Name) VALUES (seed.Name);
 
 -- Add source labels here. Each Original should point to exactly one DivisionId.
 MERGE INTO integrated_operations_dev.analytics.divisiongroupings AS target
 USING (
-  SELECT aliases.Original, d.Id AS DivisionId
-  FROM (VALUES ('HQ', 'Sector HQ')) AS aliases(Original, DivisionName)
-  JOIN integrated_operations_dev.analytics.divisions AS d
-    ON lower(trim(d.Name)) = lower(trim(aliases.DivisionName))
+  SELECT 'HQ' AS Original, d.Id AS DivisionId
+  FROM integrated_operations_dev.analytics.divisions AS d
+  WHERE lower(trim(d.Name)) = 'sector hq'
 ) AS seed
 ON lower(trim(target.Original)) = lower(trim(seed.Original))
 WHEN MATCHED THEN UPDATE SET DivisionId = seed.DivisionId

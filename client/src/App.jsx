@@ -1317,6 +1317,27 @@ function getGlobalFilterOptions(rowsByMetric, dimensionKey) {
   return Array.from(values).sort((left, right) => left.localeCompare(right));
 }
 
+function getSdsBusinessUnits(rowsByMetric) {
+  const units = new Map();
+  for (const [metric, rows] of Object.entries(rowsByMetric)) {
+    const fields = GLOBAL_FILTER_FIELD_MAP[metric];
+    if (!fields?.businessUnit) continue;
+    for (const row of rows) {
+      const division = normalizeDivisionValue(row[fields.division]).toLowerCase();
+      if (division !== 'sds' && division !== 'strategic deterrent systems') continue;
+      const original = String(row.__business_unit_original ?? row[fields.businessUnit] ?? '').trim();
+      const group = row.__business_unit_group || '';
+      const key = JSON.stringify([original, group]);
+      if (!units.has(key)) units.set(key, { original, group, metrics: new Set() });
+      units.get(key).metrics.add(metric);
+    }
+  }
+  return [...units.values()].sort((a, b) => a.original.localeCompare(b.original) || a.group.localeCompare(b.group))
+    .map(({ original, group, metrics }) => ({
+      'Source BU': original || '(blank)', 'Mapped BU': group || '(unmapped)', Cards: [...metrics].sort().join(', ')
+    }));
+}
+
 function getBusinessUnitHierarchy(rowsByMetric) {
   const divisionsByKey = new Map();
 
@@ -6241,6 +6262,15 @@ export default function App() {
     controllableCostsDatabricksRawState.rows, controllableCostsDatabricksNewState.rows, sifState.rows, potentialSifState.rows,
     nmfrState.rows, otdState.rows, customerEscapesState.rows, laborNewState.rows, laborDatabricksState.rows,
     laborHanaState.rows]);
+  const lastSdsBuLog = useRef(null);
+  useEffect(() => {
+    const entries = getSdsBusinessUnits(dashboardRowsByMetric);
+    const signature = JSON.stringify(entries);
+    if (signature !== lastSdsBuLog.current) {
+      console.log('[QMI] SDS business units', entries);
+      lastSdsBuLog.current = signature;
+    }
+  }, [dashboardRowsByMetric]);
   const globalFilterOptions = useMemo(() => Object.fromEntries(
     GLOBAL_FILTER_DIMENSIONS.map(({ key }) => [
       key,

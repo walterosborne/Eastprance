@@ -172,6 +172,21 @@ test('blank BU values are retained and marked as unmapped', async () => {
   assert.deepEqual(payload.rows.map((r) => r.business_unit), ['', null]);
 });
 
+test('excluding a BU removes its canonical name and all aliases from totals and titles', async () => {
+  mappings.push({ original: 'Hidden', group: 'Proper BU', excluded: 'true' });
+  try {
+    const repo = await import('../buGroupingsRepository.js?exclusions');
+    const rows = ['Hidden', 'WS Old Name', 'Proper BU', 'Unlisted'].map(business_unit => ({ business_unit }));
+    const result = await repo.applyBuGroupingsToPayload({ rows }, 'otd');
+    assert.deepEqual(result.rows.map(row => row.business_unit), ['Unlisted']);
+    assert.equal(result.rowCount, 1);
+    assert.equal((await repo.readBuGroupingTitles()).groups.some(entry => entry.group === 'Proper BU'), false);
+    assert.equal((await repo.applyBuGroupingsToPayload({ rows }, 'sif')).rows, rows);
+  } finally {
+    mappings.pop();
+  }
+});
+
 test('conflicting mappings do not silently select the wrong BU or break source datasets', async () => {
   mappings = [{ original: 'BU', group: 'One' }, { original: 'bu', group: 'Two' }];
   const { readBuGroupingTitles, applyBuGroupingsToPayload } =
@@ -182,4 +197,3 @@ test('conflicting mappings do not silently select the wrong BU or break source d
   assert.equal(payload.rows, source.rows);
   assert.equal(payload.businessUnitGroupingWarning, 'BU groupings unavailable.');
 });
-

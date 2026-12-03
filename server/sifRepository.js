@@ -81,7 +81,7 @@ export function getWorkingDaysInMonth(year, month) {
   return workingDayCount;
 }
 
-function calculateNmfr(nearMissCount, employeeCount, workingDays) {
+export function calculateNmfr(nearMissCount, employeeCount, workingDays) {
   if (!Number.isFinite(employeeCount) || employeeCount <= 0) {
     return 0;
   }

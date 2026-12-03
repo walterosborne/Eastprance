@@ -69,7 +69,7 @@ async function loadBuGroupings() {
         SELECT
           TRIM(COALESCE(CAST(source.\`Original\` AS STRING), '')) AS original,
           TRIM(COALESCE(CAST(businessUnit.\`Name\` AS STRING), '')) AS \`group\`,
-          0 AS is_canonical
+          0 AS is_canonical, COALESCE(source.Excluded, false) AS excluded
         FROM \`integrated_operations_dev\`.\`analytics\`.\`bugroupings\` AS source
         INNER JOIN \`integrated_operations_dev\`.\`analytics\`.\`businessunits\` AS businessUnit
           ON businessUnit.\`Id\` = source.\`BusinessUnitId\`
@@ -79,7 +79,7 @@ async function loadBuGroupings() {
         SELECT
           TRIM(CAST(businessUnit.\`Name\` AS STRING)) AS original,
           TRIM(CAST(businessUnit.\`Name\` AS STRING)) AS \`group\`,
-          1 AS is_canonical
+          1 AS is_canonical, false AS excluded
         FROM \`integrated_operations_dev\`.\`analytics\`.\`businessunits\` AS businessUnit
         WHERE NULLIF(TRIM(CAST(businessUnit.\`Name\` AS STRING)), '') IS NOT NULL
       `
@@ -120,9 +120,12 @@ async function loadBuGroupings() {
       entries.push({ original, group });
     });
 
-    const groups = buildHierarchy(entries);
+    const excluded = new Set(rows.filter(row => String(row.excluded).toLowerCase() === 'true')
+      .map(row => normalizeLookupKey(row.group)));
+    const groups = buildHierarchy(entries.filter(entry => !excluded.has(normalizeLookupKey(entry.group))));
     const payload = {
       lookup,
+      excluded,
       entries,
       groups,
       rowCount: rows.length,
@@ -197,9 +200,9 @@ export async function applyBuGroupingsToPayload(payload, scope) {
     return payload;
   }
 
-  let lookup;
+  let lookup, excluded;
   try {
-    ({ lookup } = await getBuGroupings());
+    ({ lookup, excluded } = await getBuGroupings());
   } catch (error) {
     logError('bu-groupings', 'BU groupings unavailable; retaining source BU labels.', error, { scope });
     return { ...payload, businessUnitGroupingWarning: 'BU groupings unavailable.' };
@@ -207,7 +210,11 @@ export async function applyBuGroupingsToPayload(payload, scope) {
   let mappedValueCount = 0;
   const unmatchedBusinessUnits = new Set();
 
-  const rows = payload.rows.map((row) => {
+  const included = excluded.size ? payload.rows.filter(row => !businessUnitFields.some(field => {
+    const name = normalizeLookupKey(row[field]);
+    return excluded.has(normalizeLookupKey(lookup.get(name) ?? name));
+  })) : payload.rows;
+  const rows = included.map((row) => {
     let groupedRow = row;
     let rememberedOriginal = normalizeText(row.__business_unit_original);
 
@@ -252,7 +259,7 @@ export async function applyBuGroupingsToPayload(payload, scope) {
 
   return {
     ...payload,
+    rowCount: rows.length,
     rows
   };
 }
-

@@ -44,7 +44,7 @@ import {
   applyFacilityGroupingsToPayload,
   readFacilityGroupingHierarchy
 } from './facilityGroupingsRepository.js';
-import { applyDivisionGroupingsToPayload, getDivisionGroupings, groupedDivision } from './divisionGroupingsRepository.js';
+import { applyDivisionGroupingsToPayload, getDivisionGroupings, getDivisionGroupingRules, divisionIsExcluded, groupedDivision } from './divisionGroupingsRepository.js';
 import { applyBuGroupingsToPayload, readBuGroupingTitles } from './buGroupingsRepository.js';
 import { readLaborDatabricksData } from './laborDatabricksRepository.js';
 import { readLaborUtilizationData } from './laborUtilizationRepository.js';
@@ -56,6 +56,7 @@ import { readCustomerEscapesData } from './customerEscapesRepository.js';
 import {
   getSafetyMetricPayload,
   readSafetyEventMetricsData,
+  calculateNmfr,
   readSafetyNmfrData,
   readNmfrDivisionHeadcounts
 } from './sifRepository.js';
@@ -176,6 +177,32 @@ app.get('/labor-test', async (req, res) => {
   }
 });
 
+function summarizeNmfrEmployees(headcounts, rules) {
+  const counts = new Map();
+  for (const row of headcounts) {
+    const original = JSON.parse(row.division_names);
+    const included = original.filter(name => !divisionIsExcluded(name, rules));
+    if (original.length && !included.length) continue;
+    const names = new Set(included.map(name => groupedDivision(name, rules.lookup)));
+    const division = names.size > 1 ? 'Multiple divisions' : [...names][0] ?? 'Unmapped';
+    counts.set(division, (counts.get(division) ?? 0) + Number(row.employee_count));
+  }
+  return [...counts].sort(([a], [b]) => a.localeCompare(b))
+    .map(([division, employee_count]) => ({ division, employee_count }));
+}
+
+async function readDashboardNmfr() {
+  const payload = getSafetyMetricPayload(await getCachedSqlDataset('safety-nmfr'), 'nmfr');
+  const rules = await getDivisionGroupingRules();
+  if (!rules.excluded.size) return payload;
+  const counts = summarizeNmfrEmployees(await readNmfrDivisionHeadcounts(), rules);
+  const employees = counts.reduce((sum, row) => sum + row.employee_count, 0);
+  return { ...payload, defenseSystemsEmployeeCount: employees, rows: payload.rows.map(row => ({
+    ...row, employee_count: employees,
+    actual_value: calculateNmfr(row.near_miss_count, employees, row.working_days)
+  })) };
+}
+
 app.get('/nmfr-test', async (req, res) => {
   try {
     const { renderNmfrTestPage, buildNmfrTestWorkbook } = await import('./diagnostics/nmfrReport.js');
@@ -186,16 +213,9 @@ app.get('/nmfr-test', async (req, res) => {
       readNmfrDivisionHeadcounts()
     ]);
     const grouped = await applyFacilityGroupingsToPayload(getSafetyMetricPayload(payload, 'nmfr'), 'nmfr');
-    const lookup = await getDivisionGroupings();
-    const divisionCounts = new Map();
-    for (const row of headcounts) {
-      const names = new Set(JSON.parse(row.division_names).map(name => groupedDivision(name, lookup)));
-      const division = names.size > 1 ? 'Multiple divisions' : [...names][0] ?? 'Unmapped';
-      divisionCounts.set(division, (divisionCounts.get(division) ?? 0) + Number(row.employee_count));
-    }
-    const counts = [...divisionCounts].sort(([a], [b]) => a.localeCompare(b))
-      .map(([division, employee_count]) => ({ division, employee_count }));
+    const counts = summarizeNmfrEmployees(headcounts, await getDivisionGroupingRules());
     const divisions = await applyDivisionGroupingsToPayload(grouped);
+    if (divisions.divisionGroupingWarning) throw new Error(divisions.divisionGroupingWarning);
     const workbook = buildNmfrTestWorkbook(divisions.rows, counts);
     return res.attachment('qmi-nmfr-monthly.xlsx').send(workbook);
   } catch (error) {
@@ -290,7 +310,9 @@ async function sendDatasetResponse(request, response, scope, loadDataset, failur
     const payload = await loadDataset();
     const facilityGroupedPayload = await applyFacilityGroupingsToPayload(payload, scope);
     const buGroupedPayload = await applyBuGroupingsToPayload(facilityGroupedPayload, scope);
+    if (buGroupedPayload.businessUnitGroupingWarning) throw new Error(buGroupedPayload.businessUnitGroupingWarning);
     const groupedPayload = await applyDivisionGroupingsToPayload(buGroupedPayload);
+    if (groupedPayload.divisionGroupingWarning) throw new Error(groupedPayload.divisionGroupingWarning);
 
     logDebug(scope, `Request #${request.requestId ?? 'n/a'} loaded dataset.`, {
       source: groupedPayload.source,
@@ -752,7 +774,7 @@ app.get('/api/nmfr', async (request, response) => {
     request,
     response,
     'nmfr',
-    async () => getSafetyMetricPayload(await getCachedSqlDataset('safety-nmfr'), 'nmfr'),
+    readDashboardNmfr,
     'Unable to read NMFR data.'
   );
 });

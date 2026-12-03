@@ -16,9 +16,9 @@ async function loadDivisionGroupings() {
     scope: 'division-groupings',
     tableName: `${schema}.divisiongroupings`,
     query: `
-      SELECT Name AS original, Name AS division, 1 AS canonical FROM ${schema}.divisions
+      SELECT Name AS original, Name AS division, 1 AS canonical, false AS excluded FROM ${schema}.divisions
       UNION ALL
-      SELECT g.Original AS original, d.Name AS division, 0 AS canonical
+      SELECT g.Original AS original, d.Name AS division, 0 AS canonical, COALESCE(g.Excluded, false) AS excluded
       FROM ${schema}.divisiongroupings g JOIN ${schema}.divisions d ON d.Id = g.DivisionId
     `
   });
@@ -33,18 +33,28 @@ async function loadDivisionGroupings() {
     }
     lookup.set(original, division);
   }
-  return lookup;
+  const excluded = new Set(rows.filter(row => String(row.excluded).toLowerCase() === 'true')
+    .map(row => key(row.division)));
+  return { lookup, excluded };
 }
 
-export async function getDivisionGroupings() {
-  if (cached && Date.now() - cached.loaded < cacheTime) return cached.lookup;
+export async function getDivisionGroupingRules() {
+  if (cached && Date.now() - cached.loaded < cacheTime) return cached.rules;
   if (!pending) {
-    pending = loadDivisionGroupings().then(lookup => {
-      cached = { lookup, loaded: Date.now() };
-      return lookup;
+    pending = loadDivisionGroupings().then(rules => {
+      cached = { rules, loaded: Date.now() };
+      return rules;
     }).finally(() => { pending = null; });
   }
   return pending;
+}
+
+export async function getDivisionGroupings() {
+  return (await getDivisionGroupingRules()).lookup;
+}
+
+export function divisionIsExcluded(value, rules) {
+  return rules.excluded.has(key(groupedDivision(value, rules.lookup)));
 }
 
 export function groupedDivision(value, lookup) {
@@ -53,15 +63,17 @@ export function groupedDivision(value, lookup) {
 
 export async function applyDivisionGroupingsToPayload(payload) {
   if (!Array.isArray(payload?.rows) || !payload.rows.some(row => row.division)) return payload;
-  let lookup;
+  let rules;
   try {
-    lookup = await getDivisionGroupings();
+    rules = await getDivisionGroupingRules();
   } catch (error) {
     logError('division-groupings', 'Unable to group divisions. Returning source labels.', error);
     return { ...payload, divisionGroupingWarning: 'Division groupings unavailable.' };
   }
-  return { ...payload, rows: payload.rows.map(row => {
-    const division = groupedDivision(row.division, lookup);
+  const included = rules.excluded.size
+    ? payload.rows.filter(row => !divisionIsExcluded(row.division, rules)) : payload.rows;
+  return { ...payload, rowCount: included.length, rows: included.map(row => {
+    const division = groupedDivision(row.division, rules.lookup);
     return division === row.division ? row : { ...row, division, __division_original: row.division };
   }) };
 }

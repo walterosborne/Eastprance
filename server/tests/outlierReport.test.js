@@ -11,6 +11,12 @@ const costRows = costs.map((cost, i) => ({
 await mock.module('../facilityGroupingsRepository.js', { namedExports: {
   applyFacilityGroupingsToPayload: async payload => payload
 } });
+await mock.module('../buGroupingsRepository.js', { namedExports: {
+  applyBuGroupingsToPayload: async payload => payload
+} });
+await mock.module('../divisionGroupingsRepository.js', { namedExports: {
+  applyDivisionGroupingsToPayload: async payload => payload
+} });
 const cacheReads = [];
 await mock.module('../sqlDatasetCache.js', { namedExports: {
   getCachedSqlDataset: async scope => {

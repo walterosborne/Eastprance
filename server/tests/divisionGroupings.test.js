@@ -10,7 +10,10 @@ await mock.module('../databricksQuery.js', { namedExports: { executeDatabricksQu
   return [
     { original: 'HQ', division: 'Sector HQ', canonical: 0 },
     { original: 'Sector HQ', division: 'Sector HQ', canonical: 1 },
-    { original: 'Sector HQ', division: 'Wrong', canonical: 0 }
+    { original: 'Sector HQ', division: 'Wrong', canonical: 0 },
+    { original: 'Legacy WS', division: 'Weapon Systems', canonical: 0, excluded: true },
+    { original: 'WS', division: 'Weapon Systems', canonical: 0 },
+    { original: 'Weapon Systems', division: 'Weapon Systems', canonical: 1 }
   ];
 } } });
 const { applyDivisionGroupingsToPayload, getDivisionGroupings } = await import('../divisionGroupingsRepository.js');
@@ -34,4 +37,12 @@ test('merged HQ rows retain originals and share a BU heading', async () => {
   const restored = groupPresetDivisions(saved, Object.fromEntries(lookup));
   assert.deepEqual(restored.globalFilters, {division: ['Sector HQ'], businessUnit: tokens('Sector HQ')});
   assert.equal(restored.laborNew.filterValue, 'Sector HQ');
+});
+
+test('excluded divisions drop canonical and alias rows, including safety rows without BU', async () => {
+  const rows = ['DS WS', 'Legacy WS', 'Weapon Systems', 'HQ', ''].map(division => ({ division }));
+  const result = await applyDivisionGroupingsToPayload({ rows });
+  assert.deepEqual(result.rows.map(row => row.division), ['Sector HQ', '']);
+  assert.equal(result.rowCount, 2);
+  assert.equal(rows.length, 5);
 });

@@ -23,6 +23,10 @@ export default defineConfig(() => {
     server: {
       port: 5173,
       proxy: {
+        '/requirements-test': {
+          target: `http://${apiHost}:${apiPort}`,
+          xfwd: true
+        },
         '/outlier-test': {
           target: `http://${apiHost}:${apiPort}`,
           xfwd: true

@@ -147,7 +147,7 @@ registerSqlDatasetCache('safety-incidents', readSafetyEventMetricsData);
 registerSqlDatasetCache('safety-nmfr', readSafetyNmfrData);
 
 // Keep local diagnostics ahead of CORS and the SPA catch-all.
-app.use(['/labor-test', '/outlier-test'], (req, res, next) => {
+app.use(['/labor-test', '/outlier-test', '/requirements-test'], (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   const dev = process.env.NODE_ENV === 'development'
     || (!process.env.NODE_ENV && process.env.npm_lifecycle_event === 'dev');
@@ -171,6 +171,33 @@ app.get('/labor-test', async (req, res) => {
   } catch (error) {
     logError('labor-test', 'Labor roster comparison failed.', error);
     return res.status(500).type('text').send('Labor comparison failed: ' + error.message);
+  }
+});
+
+app.get('/requirements-test', async (req, res) => {
+  try {
+    const { findRequirementsCard, renderRequirementsPage, buildRequirementsWorkbook } =
+      await import('./diagnostics/requirementsReport.js');
+    if (req.query.card === undefined) return res.type('html').send(renderRequirementsPage());
+    const card = findRequirementsCard(req.query.card);
+    if (!card) return res.sendStatus(404);
+
+    let payload;
+    if (card.safetyCache) {
+      payload = getSafetyMetricPayload(await getCachedSqlDataset(card.safetyCache), card.metric);
+    } else if (card.scope === 'labor-new') {
+      payload = await readLaborUtilizationNewData();
+    } else {
+      payload = await getCachedSqlDataset(card.scope);
+    }
+    const facilities = await applyFacilityGroupingsToPayload({ rows: payload.rows }, card.scope);
+    const grouped = await applyBuGroupingsToPayload(facilities, card.scope);
+    if (grouped.businessUnitGroupingWarning) throw new Error(grouped.businessUnitGroupingWarning);
+    const workbook = buildRequirementsWorkbook(card, grouped.rows);
+    return res.attachment(`qmi-1.0-${card.id}-mapping.xlsx`).send(workbook);
+  } catch (error) {
+    logError('requirements-test', 'Unable to generate the requirements workbook.', error);
+    return res.status(500).type('text').send('Unable to generate the requirements workbook. Please retry.');
   }
 });
 

@@ -1,0 +1,95 @@
+import XLSX from 'xlsx-js-style';
+import { isScorecardSourceRow, normalizeDivisionValue, OTD_MONTH_COLUMNS } from '../../shared/scorecardMonths.mjs';
+
+const cards = [
+  { id: 'cost', title: 'Controllable Costs', metric: 'controllableCostsDatabricksNew', scope: 'controllable-costs-databricks-new',
+    measure: 'Net cost ($)', amount: row => Number(row.cost) },
+  { id: 'labor', title: 'Labor Utilization', metric: 'laborNew', scope: 'labor-new',
+    measure: 'Labor hours', amount: row => Number(row.entered_hours) },
+  { id: 'escapes', title: 'Customer Escapes', metric: 'customerEscapes', scope: 'customer-escapes',
+    measure: 'Escapes', amount: row => Number(row.software_escapes) + Number(row.hardware_escapes) + Number(row.documentation_escapes) },
+  { id: 'otd', title: 'On Time Delivery', metric: 'otd', scope: 'otd',
+    measure: 'Contract commitments', amount: row => row.measure_type === 'Contract Commitment'
+      ? OTD_MONTH_COLUMNS.reduce((sum, { key }) => sum + Number(row[key] ?? 0), 0) : 0 },
+  { id: 'nmfr', title: 'Near Miss Frequency Rate', metric: 'nmfr', scope: 'nmfr', safetyCache: 'safety-nmfr',
+    measure: 'Near misses', amount: row => Number(row.near_miss_count) },
+  { id: 'potential-sif', title: 'Potential SIF', metric: 'potentialSif', scope: 'potential-sif', safetyCache: 'safety-incidents',
+    measure: 'Potential SIF incidents', amount: row => Number(row.event_count) },
+  { id: 'sif', title: 'SIF', metric: 'sif', scope: 'sif', safetyCache: 'safety-incidents',
+    measure: 'SIF incidents', amount: row => Number(row.event_count) }
+];
+
+export function findRequirementsCard(id) {
+  return cards.find(card => card.id === id);
+}
+
+export function renderRequirementsPage() {
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>QMI 1.0 requirements test</title><style>body{font:16px/1.5 system-ui;margin:4vw;color:#172536}
+    table{border-collapse:collapse}th,td{padding:.65rem .9rem;text-align:left;border-bottom:1px solid #ccd2d7}
+    a{display:inline-block;background:#164d75;color:white;padding:.45rem .8rem;border-radius:.3rem}p{max-width:80ch}</style>
+    <main><h1>QMI 1.0 requirements test</h1>
+    <p>Each workbook covers all available card rows after scorecard exclusions, across all months.
+    Each sheet shows the percentage of those rows and the percentage of the listed measure assigned to each group.
+    Unmapped includes missing divisions and rows without a matching business unit or facility group.</p>
+    <p>Percentages are blank when the total is zero. Net cost includes credits, so a group's share can be negative.</p>
+    <table><thead><tr><th>Card</th><th>Measure</th><th>Workbook</th></tr></thead><tbody>
+    ${cards.map(card => `<tr><th scope="row">${card.title}</th><td>${card.measure}</td>
+      <td><a href="?card=${card.id}" aria-label="Download ${card.title} workbook">Download Excel</a></td></tr>`).join('')}
+    </tbody></table></main></html>`;
+}
+
+function groupName(value) {
+  const label = String(value ?? '').trim().replace(/\s+/g, ' ');
+  return !label || /^(?:unknown(?: city)?|unmapped(?:\s*\(.*\))?|n\/a)$/i.test(label) ? 'Unmapped' : label;
+}
+
+function addGroup(groups, value, amount) {
+  const label = groupName(value);
+  const key = label.toLowerCase();
+  const group = groups.get(key) ?? { label, count: 0, amount: 0 };
+  group.count += 1;
+  group.amount += amount;
+  groups.set(key, group);
+}
+
+function percentage(value, total) {
+  return total ? { t: 'n', v: value / total, z: '0.00%' } : null;
+}
+
+export function buildRequirementsWorkbook(card, rows) {
+  const divisions = new Map();
+  const units = new Map();
+  const facilities = new Map();
+  let count = 0;
+  let total = 0;
+  for (const row of rows) {
+    if (!isScorecardSourceRow(row, card.metric)) continue;
+    const amount = card.amount(row);
+    if (!Number.isFinite(amount)) throw new Error(`Invalid ${card.measure} value in card data.`);
+    count++;
+    total += amount;
+    addGroup(divisions, normalizeDivisionValue(row.division), amount);
+    if (!card.safetyCache) addGroup(units, normalizeDivisionValue(row.__business_unit_group), amount);
+    addGroup(facilities, row.__facility_group, amount);
+  }
+
+  const sheets = [['Divisions', 'Division', divisions]];
+  if (!card.safetyCache) sheets.push(['Business Units', 'Business unit', units]);
+  sheets.push(['Facilities', 'Facility', facilities]);
+  const book = XLSX.utils.book_new();
+  for (const [name, dimension, groups] of sheets) {
+    const unmapped = groups.get('unmapped') ?? { label: 'Unmapped', count: 0, amount: 0 };
+    groups.delete('unmapped');
+    const sorted = [...groups.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    const data = [[dimension, 'Card rows', 'Share of card rows', card.measure, 'Share of measure']];
+    for (const group of [...sorted, unmapped, { label: 'Total', count, amount: total }]) {
+      data.push([group.label, group.count, percentage(group.count, count), group.amount, percentage(group.amount, total)]);
+    }
+    const sheet = XLSX.utils.aoa_to_sheet(data);
+    sheet['!cols'] = [42, 15, 22, 24, 22].map(wch => ({ wch }));
+    sheet['!autofilter'] = { ref: `A1:E${data.length - 1}` };
+    XLSX.utils.book_append_sheet(book, sheet, name);
+  }
+  return XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true });
+}

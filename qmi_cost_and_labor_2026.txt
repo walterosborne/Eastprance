@@ -1,9 +1,0 @@
-SELECT division, business_unit, facility, [month], [year], SUM(cost) AS total_cost
-FROM ecosystem_source.qmi.controllable_costs_new_extract
-WHERE [year] = 2026
-GROUP BY division, business_unit, facility, [month], [year];
-
-SELECT division, business_unit, facility, month, year, SUM(entered_hours) AS total_hours
-FROM integrated_operations_dev.analytics.templabor1124
-WHERE year = 2026
-GROUP BY division, business_unit, facility, month, year;

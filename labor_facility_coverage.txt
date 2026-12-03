@@ -1,3 +1,0 @@
-The local /labor-test report uses DBM actuals and the fiscal month-end labor roster
-to calculate facility match rates and division agreement. Download the workbook
-from that page for the current extract.

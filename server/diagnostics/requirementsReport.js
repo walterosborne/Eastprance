@@ -37,7 +37,7 @@ export function renderRequirementsPage() {
     ${cards.map(card => `<tr><th scope="row">${card.title}</th><td>${card.measure}</td>
       <td><a href="?card=${card.id}" aria-label="Download ${card.title} workbook">Download Excel</a></td></tr>`).join('')}
     </tbody></table><h2>Missing data report</h2>
-    <p>CWI labor rows in Other, labor rows without a resolved roster facility, and cost and customer escape rows without a facility group. Unmapped values are blank.</p>
+    <p>CWI labor rows in Other, labor rows without a resolved roster facility, and cost and customer escape rows without a facility group.</p>
     <a href="?report=missing-data">Download missing data workbook</a></main></html>`;
 }
 
@@ -105,16 +105,6 @@ function missingFacility(row, source, id) {
   return missingLabel(row.__facility_group);
 }
 
-function missingDataCells(row, source, id) {
-  const cells = { ...source };
-  for (const [key, value] of Object.entries(cells)) {
-    if (typeof value === 'string' && missingLabel(value)) cells[key] = null;
-  }
-  if (!row.__business_unit_mapped) cells.business_unit = null;
-  if (missingFacility(row, source, id)) cells.facility = null;
-  return cells;
-}
-
 function isCwiOtherBu(row) {
   const division = normalizeDivisionValue(row.__division_original || row.division);
   return /^(?:CWI|C2\s*(?:&|and)\s*Weapons Integration)$/i.test(division)
@@ -134,7 +124,7 @@ export async function buildMissingDataWorkbook(readRows, sourceOf) {
       for (const row of rows) {
         if (!isScorecardSourceRow(row, card.metric) || !matches(row, sourceOf(row))) continue;
         if (++count >= 1048576) throw new Error(`Too many rows for Excel sheet ${title}.`);
-        XLSX.utils.sheet_add_json(sheet, [missingDataCells(row, sourceOf(row), id)], { header: columns, skipHeader: true, origin: { r: count, c: 0 } });
+        XLSX.utils.sheet_add_json(sheet, [sourceOf(row)], { header: columns, skipHeader: true, origin: { r: count, c: 0 } });
       }
       XLSX.utils.sheet_add_aoa(sheet, [columns], { origin: 'A1' });
       if (sheet['!ref']) sheet['!autofilter'] = { ref: sheet['!ref'] };

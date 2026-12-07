@@ -51,7 +51,7 @@ import { readLaborDatabricksData } from './laborDatabricksRepository.js';
 import { readLaborUtilizationData } from './laborUtilizationRepository.js';
 import { readLaborUtilizationHanaData } from './laborUtilizationHanaRepository.js';
 import { startLaborRefreshScheduler } from './laborSnapshotRefresh.js';
-import { readLaborUtilizationNewData } from './laborUtilizationNewRepository.js';
+import { getLaborSnapshotSource, readLaborUtilizationNewData } from './laborUtilizationNewRepository.js';
 import { readOtdData } from './otdRepository.js';
 import { readCustomerEscapesData } from './customerEscapesRepository.js';
 import {
@@ -220,7 +220,10 @@ async function readRequirementsRows(card, keepSource = false) {
     payload = await getCachedSqlDataset(card.scope);
   }
   // Keep each input row linked through mapping and exclusion, including duplicate records.
-  const rows = keepSource ? payload.rows.map(source => ({ ...source, [reportSource]: source })) : payload.rows;
+  const rows = keepSource ? payload.rows.map(row => ({
+    ...row,
+    [reportSource]: card.scope === 'labor-new' ? getLaborSnapshotSource(row) : row
+  })) : payload.rows;
   const facilities = await applyFacilityGroupingsToPayload({ rows }, card.scope);
   const grouped = await applyBuGroupingsToPayload(facilities, card.scope);
   if (grouped.businessUnitGroupingWarning) throw new Error(grouped.businessUnitGroupingWarning);

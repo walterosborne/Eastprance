@@ -107,12 +107,22 @@ function validateSourceColumns(sourceRows, sourceLabel, requireCostCenter = fals
   }
 }
 
+// The missing-data workbook exports snapshot values before dashboard formatting.
+const snapshotSources = new WeakMap();
+export function getLaborSnapshotSource(row) {
+  return snapshotSources.get(row);
+}
+
 function buildLaborUtilizationPayload(sourceRows, metadata) {
   validateSourceColumns(sourceRows, metadata.sourceLabel, metadata.requireCostCenter);
 
   const useRosterFacilities = metadata.requireCostCenter === true;
   const rows = sourceRows
-    .map((row) => normalizeLaborUtilizationNewRow(row, useRosterFacilities))
+    .map(source => {
+      const row = normalizeLaborUtilizationNewRow(source, useRosterFacilities);
+      if (row) snapshotSources.set(row, source);
+      return row;
+    })
     .filter(Boolean);
   const mappedRows = rows.filter((row) => row.facility !== 'Unmapped');
   const statesByCity = new Map();

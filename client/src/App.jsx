@@ -31,6 +31,12 @@ import {
 import {
   Autocomplete,
   Checkbox,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
   FormControl,
   MenuItem,
   Paper,
@@ -5382,6 +5388,8 @@ export default function App() {
     kind: '',
     message: ''
   });
+  const [presetPrompt, setPresetPrompt] = useState(null);
+  const [skipPresetPrompt, setSkipPresetPrompt] = useState(false);
   const [presetAction, setPresetAction] = useState(null);
   const [isPresetToolbarOpen, setIsPresetToolbarOpen] = useState(false);
   const [hasShownPaletteInfoToast, setHasShownPaletteInfoToast] = useState(() =>
@@ -8498,11 +8506,40 @@ export default function App() {
     applyDashboardPresetState(state, selectedPreset.name);
   };
 
-  const handleResetPreset = async () => {
-    if (!canSavePresets || !selectedPreset) return;
-    if (!window.confirm(`Clear slot ${selectedPresetSlot} (${selectedPreset.name})?`)) return;
+  const requestPresetAction = (action) => {
+    if (!canSavePresets || (action === 'clear' && !selectedPreset)) return;
+    if (!selectedPreset) return handleSavePreset();
 
-    setPresetAction('reset');
+    const key = `qmi.presets.skipConfirmation.${presetUser.my_id}.${action}`;
+    let skip = false;
+    try {
+      skip = window.localStorage.getItem(key) === 'true';
+    } catch {
+      // Storage can be unavailable in a restricted browser.
+    }
+    if (skip) return action === 'clear' ? handleClearPreset() : handleSavePreset();
+    setSkipPresetPrompt(false);
+    setPresetPrompt({ action, key, slot: selectedPresetSlot, name: selectedPreset.name, myId: presetUser.my_id });
+  };
+
+  const confirmPresetAction = () => {
+    setPresetPrompt(null);
+    if (!presetPrompt || !canSavePresets || presetUser.my_id !== presetPrompt.myId ||
+        selectedPresetSlot !== presetPrompt.slot || !selectedPreset) return;
+    if (skipPresetPrompt) {
+      try {
+        window.localStorage.setItem(presetPrompt.key, 'true');
+      } catch {
+        // The confirmed action still runs when the preference cannot be saved.
+      }
+    }
+    return presetPrompt.action === 'clear' ? handleClearPreset() : handleSavePreset();
+  };
+
+  const handleClearPreset = async () => {
+    if (!canSavePresets || !selectedPreset) return;
+
+    setPresetAction('clear');
     setPresetStatus({ kind: '', message: '' });
     try {
       const { presets } = await fetchApiJson('presets', `/api/dashboard-presets/${selectedPresetSlot}`, { method: 'DELETE' });
@@ -8519,8 +8556,6 @@ export default function App() {
     if (!canSavePresets) {
       return;
     }
-
-    if (selectedPreset && !window.confirm(`Overwrite slot ${selectedPresetSlot} (${selectedPreset.name}) with your current settings?`)) return;
 
     setPresetAction('save');
     setPresetStatus({
@@ -8996,10 +9031,10 @@ export default function App() {
                     <button
                       type="button"
                       className="preset-action-button"
-                      onClick={handleResetPreset}
+                      onClick={() => requestPresetAction('clear')}
                       disabled={!selectedPreset || !canSavePresets}
                     >
-                      {presetAction === 'reset' ? 'Resetting...' : 'Reset'}
+                      {presetAction === 'clear' ? 'Clearing...' : 'Clear'}
                     </button>
 
                     <button
@@ -9014,13 +9049,38 @@ export default function App() {
                     <button
                       type="button"
                       className="preset-action-button preset-action-button-primary"
-                      onClick={handleSavePreset}
+                      onClick={() => requestPresetAction('overwrite')}
                       disabled={!canSavePresets}
                     >
                       {presetAction === 'save' ? 'Saving...' : selectedPreset ? 'Overwrite' : 'Save'}
                     </button>
                   </div>
                 </div>
+
+                {presetPrompt && (
+                  <Dialog open onClose={() => setPresetPrompt(null)} aria-labelledby="preset-confirm-title">
+                    <DialogTitle id="preset-confirm-title">
+                      {presetPrompt.action === 'clear' ? 'Clear' : 'Overwrite'} slot {presetPrompt.slot}?
+                    </DialogTitle>
+                    <DialogContent>
+                      <p>{presetPrompt.action === 'clear'
+                        ? `This will clear “${presetPrompt.name}” from this slot.`
+                        : `This will replace “${presetPrompt.name}” with your current settings.`}</p>
+                      <FormControlLabel
+                        control={<Checkbox checked={skipPresetPrompt} onChange={event => setSkipPresetPrompt(event.target.checked)} />}
+                        label={presetPrompt.action === 'clear'
+                          ? 'Don’t show this again when clearing presets in this browser'
+                          : 'Don’t show this again when overwriting presets in this browser'}
+                      />
+                    </DialogContent>
+                    <DialogActions>
+                      <Button autoFocus onClick={() => setPresetPrompt(null)}>Cancel</Button>
+                      <Button onClick={confirmPresetAction}>
+                        {presetPrompt.action === 'clear' ? 'Clear' : 'Overwrite'}
+                      </Button>
+                    </DialogActions>
+                  </Dialog>
+                )}
 
                 {presetMessage && (
                   <p className={`preset-toolbar-message${presetMessageKind ? ` preset-toolbar-message-${presetMessageKind}` : ''}`}>

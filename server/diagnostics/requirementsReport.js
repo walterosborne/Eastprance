@@ -37,7 +37,7 @@ export function renderRequirementsPage() {
     ${cards.map(card => `<tr><th scope="row">${card.title}</th><td>${card.measure}</td>
       <td><a href="?card=${card.id}" aria-label="Download ${card.title} workbook">Download Excel</a></td></tr>`).join('')}
     </tbody></table><h2>Missing data report</h2>
-    <p>Labor rows in Other and unmapped facility rows for costs, labor, and customer escapes.</p>
+    <p>CWI labor rows in Other, labor rows without a resolved roster facility, and cost and customer escape rows without a facility group. Unmapped values are blank.</p>
     <a href="?report=missing-data">Download missing data workbook</a></main></html>`;
 }
 
@@ -96,6 +96,31 @@ export function buildRequirementsWorkbook(card, rows) {
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true });
 }
 
+function missingLabel(value) {
+  return groupName(value) === 'Unmapped' || /^\(unknown\)$/i.test(String(value).trim());
+}
+
+function missingFacility(row, source, id) {
+  if (id === 'labor') return missingLabel(source.facility) && missingLabel(row.__facility_group);
+  return missingLabel(row.__facility_group);
+}
+
+function missingDataCells(row, source, id) {
+  const cells = { ...source };
+  for (const [key, value] of Object.entries(cells)) {
+    if (typeof value === 'string' && missingLabel(value)) cells[key] = null;
+  }
+  if (!row.__business_unit_mapped) cells.business_unit = null;
+  if (missingFacility(row, source, id)) cells.facility = null;
+  return cells;
+}
+
+function isCwiOtherBu(row) {
+  const division = normalizeDivisionValue(row.__division_original || row.division);
+  return /^(?:CWI|C2\s*(?:&|and)\s*Weapons Integration)$/i.test(division)
+    && (!row.__business_unit_mapped || normalizeDivisionValue(row.business_unit).toLowerCase() === 'other');
+}
+
 export async function buildMissingDataWorkbook(readRows, sourceOf) {
   const book = XLSX.utils.book_new();
   for (const id of ['labor', 'cost', 'escapes']) {
@@ -107,20 +132,19 @@ export async function buildMissingDataWorkbook(readRows, sourceOf) {
       const sheet = XLSX.utils.aoa_to_sheet([]);
       let count = 0;
       for (const row of rows) {
-        if (!isScorecardSourceRow(row, card.metric) || !matches(row)) continue;
+        if (!isScorecardSourceRow(row, card.metric) || !matches(row, sourceOf(row))) continue;
         if (++count >= 1048576) throw new Error(`Too many rows for Excel sheet ${title}.`);
-        XLSX.utils.sheet_add_json(sheet, [sourceOf(row)], { header: columns, skipHeader: true, origin: { r: count, c: 0 } });
+        XLSX.utils.sheet_add_json(sheet, [missingDataCells(row, sourceOf(row), id)], { header: columns, skipHeader: true, origin: { r: count, c: 0 } });
       }
       XLSX.utils.sheet_add_aoa(sheet, [columns], { origin: 'A1' });
       if (sheet['!ref']) sheet['!autofilter'] = { ref: sheet['!ref'] };
       XLSX.utils.book_append_sheet(book, sheet, title);
     }
     if (id === 'labor') {
-      addSheet('Labor - Other BU', row => !row.__business_unit_mapped
-        || normalizeDivisionValue(row.business_unit).toLowerCase() === 'other');
+      addSheet('CWI Labor - Other BU', isCwiOtherBu);
     }
     const title = { labor: 'Labor', cost: 'Costs', escapes: 'Escapes' }[id];
-    addSheet(`${title} - Unmapped Facility`, row => groupName(row.__facility_group) === 'Unmapped');
+    addSheet(`${title} - Unmapped Facility`, (row, source) => missingFacility(row, source, id));
   }
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true });
 }

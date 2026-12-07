@@ -21,7 +21,7 @@ function normalizeDivision(value) {
 
 // V02 represents all reported defective delivered units. V01 is the
 // significant-defect subset and must not be added to V02.
-export async function readCustomerEscapesData() {
+export async function readCustomerEscapesData({ reportOnly = false } = {}) {
   const { config, missing } = getConnectionConfig('qaf');
   if (missing.length) {
     throw new Error(`Missing Quality Data Mart settings: ${missing.join(', ')}`);
@@ -70,6 +70,7 @@ export async function readCustomerEscapesData() {
     rowCount: result.recordset.length,
     rows: result.recordset.map(row => ({
       ...row,
+      ...(reportOnly ? { reportSource: row } : {}),
       division: normalizeDivision(row.division),
       software_escapes: Number(row.software_escapes),
       hardware_escapes: Number(row.hardware_escapes),

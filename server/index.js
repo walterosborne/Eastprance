@@ -210,7 +210,11 @@ const reportSource = Symbol('requirements source row');
 
 async function readRequirementsRows(card, keepSource = false) {
   let payload;
-  if (card.id === 'nmfr') {
+  if (keepSource && card.id === 'cost') {
+    payload = await readControllableCostsDatabricksNewData({ reportOnly: true });
+  } else if (keepSource && card.id === 'escapes') {
+    payload = await readCustomerEscapesData({ reportOnly: true });
+  } else if (card.id === 'nmfr') {
     payload = await readDashboardNmfr();
   } else if (card.safetyCache) {
     payload = getSafetyMetricPayload(await getCachedSqlDataset(card.safetyCache), card.metric);
@@ -222,7 +226,7 @@ async function readRequirementsRows(card, keepSource = false) {
   // Keep each input row linked through mapping and exclusion, including duplicate records.
   const rows = keepSource ? payload.rows.map(row => ({
     ...row,
-    [reportSource]: card.scope === 'labor-new' ? getLaborSnapshotSource(row) : row
+    [reportSource]: card.scope === 'labor-new' ? getLaborSnapshotSource(row) : row.reportSource
   })) : payload.rows;
   const facilities = await applyFacilityGroupingsToPayload({ rows }, card.scope);
   const grouped = await applyBuGroupingsToPayload(facilities, card.scope);

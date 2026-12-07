@@ -593,6 +593,7 @@ export async function readDbmDimensionLookups() {
       facilityRows.map((row) => [
         normalizeCostCenter(row.cost_center),
         {
+          source: row,
           facility: normalizeText(row.facility),
           city: normalizeText(row.facility_city),
           state: normalizeText(row.facility_state)
@@ -741,12 +742,13 @@ function buildMappedPayload({
   sourceKind,
   sourceFilter,
   exactSqlExtractScope,
+  reportOnly = false,
   amountField = 'DOC_NET_VALUE'
 }) {
   const mappedRows = [];
   // Keep the SDS missing-facility scenario separate from the scorecard rows.
   const sdsNoFacilityCandidates = [];
-  const trace = exactSqlExtractScope ? createRawCostTrace() : null;
+  const trace = exactSqlExtractScope && !reportOnly ? createRawCostTrace() : null;
   let invalidSourceRowCount = 0;
   let hierarchyUnmatchedRowCount = 0;
   let excludedBySqlScopeRowCount = 0;
@@ -808,6 +810,22 @@ function buildMappedPayload({
 
       const isSyntheticSdsFacility =
         hierarchy.division === SDS_DIVISION && SDS_CENTRAL_COST_CENTERS.has(costCenter);
+
+      if (reportOnly) {
+        // Match the displayed organization for filtering, but export the lookup result
+        // alongside the ledger query row, even when the lookup has no address.
+        const source = {
+          ...sourceRow,
+          division: hierarchy.division,
+          business_unit: hierarchy.businessUnit,
+          facility: facilityMapping?.source.facility ?? null,
+          facility_city: facilityMapping?.source.facility_city ?? null,
+          facility_state: facilityMapping?.source.facility_state ?? null
+        };
+        mappedRows.push({ ...source, facility: isSyntheticSdsFacility
+          ? 'Strategic Deterrent Facility/Operations' : facility, reportSource: source });
+        return;
+      }
 
       // Match the original SQL extract: the hierarchy, division-specific G/L,
       // and facility key must all resolve. Retain rejected 2025 SDS candidates
@@ -881,6 +899,7 @@ function buildMappedPayload({
     });
   });
 
+  if (reportOnly) return { rows: mappedRows, rowCount: mappedRows.length, tableName, sourceRowCount: sourceRows.length };
   const rows = aggregateComparisonRows(mappedRows).map(({
     gl_account_cost_element, cost_center, cost_element_description, ...row
   }) => row);
@@ -926,6 +945,7 @@ async function readDatabricksCostDataset({
   sourceKind,
   sourceFilter,
   exactSqlExtractScope = false,
+  reportOnly = false,
   amountField = 'DOC_NET_VALUE'
 }) {
   const stopTimer = createTimer();
@@ -938,7 +958,7 @@ async function readDatabricksCostDataset({
     const [sourceRows, dimensions, controllability] = await Promise.all([
       readSourceRows({ scope, tableName, query }),
       readDbmDimensionLookups(),
-      readControllabilityLookups()
+      reportOnly ? null : readControllabilityLookups()
     ]);
     const payload = buildMappedPayload({
       sourceRows,
@@ -948,6 +968,7 @@ async function readDatabricksCostDataset({
       sourceKind,
       sourceFilter,
       exactSqlExtractScope,
+      reportOnly,
       amountField
     });
 
@@ -1001,7 +1022,7 @@ export async function readControllableCostsDatabricksRawData() {
 }
 
 // Sector ledger with signed KSL and the existing QMI cost classification rules.
-export async function readControllableCostsDatabricksNewData() {
+export async function readControllableCostsDatabricksNewData({ reportOnly = false } = {}) {
   return readDatabricksCostDataset({
     scope: 'controllable-costs-databricks-new',
     tableName: DATABRICKS_NEW_TABLE_NAME,
@@ -1009,6 +1030,7 @@ export async function readControllableCostsDatabricksNewData() {
     sourceKind: 'new',
     sourceFilter: `${CWI_DIVISION}; ${SDS_DIVISION} via QMI cost-center hierarchy`,
     exactSqlExtractScope: true,
+    reportOnly,
     amountField: 'KSL'
   });
 }

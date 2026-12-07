@@ -314,14 +314,15 @@ function HierarchyFilter({
   );
 }
 
-function mergeFacilityGroups(mappedGroups, fallbackGroups) {
+function mergeFacilityGroups(mappedGroups, fallbackGroups, observedFacilities) {
+  const observedGroups = new Set(fallbackGroups.map(normalizeKey));
   const groupsByKey = new Map();
   let hasUnmappedCostCenters = false;
 
   (Array.isArray(mappedGroups) ? mappedGroups : []).forEach((entry) => {
     const group = normalizeLabel(entry?.group);
 
-    if (!group) {
+    if (!observedGroups.has(normalizeKey(group))) {
       return;
     }
     if (isUnmappedCostCenterFacility(group)) {
@@ -334,7 +335,7 @@ function mergeFacilityGroups(mappedGroups, fallbackGroups) {
       children: [...new Set(
         (Array.isArray(entry?.originals) ? entry.originals : [])
           .map(normalizeLabel)
-          .filter((original) => original
+          .filter((original) => observedFacilities.has(normalizeKey(original)) && original
             && (normalizeKey(group) !== 'unmapped'
               || (normalizeKey(original) !== 'unmapped' && !isUnmappedCostCenterFacility(original))))
       )].sort((left, right) => left.localeCompare(right))
@@ -404,6 +405,7 @@ function canonicalizeFacilitySelections(values, entries) {
 }
 
 export function FacilityHierarchyFilter({
+  observedFacilities,
   options = [],
   value = [],
   onChange,
@@ -451,8 +453,8 @@ export function FacilityHierarchyFilter({
   }, []);
 
   const entries = useMemo(
-    () => mergeFacilityGroups(mappedGroups, options),
-    [mappedGroups, options]
+    () => mergeFacilityGroups(mappedGroups, options, observedFacilities),
+    [mappedGroups, options, observedFacilities]
   );
   const canonicalValue = useMemo(
     () => canonicalizeFacilitySelections(value, entries),

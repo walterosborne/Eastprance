@@ -1240,6 +1240,27 @@ function getSourceLabel(source) {
   return '';
 }
 
+function getSelectableRows(rows, metric, range) {
+  const config = getCardMonthConfig(metric);
+  const end = ['nmfr', 'sif', 'potentialSif', 'customerEscapes'].includes(metric)
+    ? CURRENT_MONTH_STAMP : SCORECARD_END_STAMP;
+  return rows.filter(row => {
+    if (!isScorecardSourceRow(row, metric)) return false;
+    if (config.monthColumns) {
+      if (metric === 'otd' && !['Contract Commitment', 'Actual Delivered', 'Actuals Delivered'].includes(row.measure_type)) return false;
+      return config.monthColumns.some(({ key }, index) => Number(row[key]) > 0
+        && isStampWithinDateRange(getFixedMonthStamp(config.getYear(row), index), range, end));
+    }
+    if (!isStampWithinDateRange(config.getStamp(row), range, end)) return false;
+    if (config.kind === 'escapes') return ['software_escapes', 'hardware_escapes', 'documentation_escapes']
+      .some(key => hasKpiValue(row[key]));
+    if (config.kind === 'nmfr' && Number(row.employee_count) > 0 && Number(row.working_days) > 0
+      && hasKpiValue(row.near_miss_count)) return true;
+    if (config.kind === 'laborNew') return Number(row.entered_hours) !== 0 && hasKpiValue(row.entered_hours);
+    return hasKpiValue(row[config.valueField]);
+  });
+}
+
 function getFilterOptions(rows, fieldName) {
   return Array.from(
     new Set(rows.map((row) => row[fieldName]).filter((value) => typeof value === 'string' && value))
@@ -2249,49 +2270,39 @@ function buildOtdChartData(rows, viewMode, selectedDateRange) {
     OTD_MONTH_COLUMNS.forEach(({ key }, monthIndex) => {
       const value = Number(row[key]);
 
-      if (Number.isFinite(value)) {
+      if (hasKpiValue(row[key])) {
         const stamp = getFixedMonthStamp(year, monthIndex);
         targetSeries.set(stamp, (targetSeries.get(stamp) ?? 0) + value);
       }
     });
   });
 
-  const buckets = getOtdBuckets(rows, viewMode, selectedDateRange);
+  const hasActivity = [...contractTotals, ...deliveredTotals].some(([stamp, total]) =>
+    total !== 0 && isStampWithinDateRange(stamp, selectedDateRange)
+  );
+  const buckets = hasActivity ? getOtdBuckets(rows, viewMode, selectedDateRange) : [];
   const tooltipLabelLookup = Object.fromEntries(
     buckets.map((bucket) => [bucket.label, bucket.tooltipLabel ?? bucket.label])
   );
-  const contract = buckets.map((bucket) => Number(
-    bucket.monthStamps
-      .reduce((sum, stamp) => sum + (contractTotals.get(stamp) ?? 0), 0)
-      .toFixed(2)
-  ));
-  const delivered = buckets.map((bucket) => Number(
-    bucket.monthStamps
-      .reduce((sum, stamp) => sum + (deliveredTotals.get(stamp) ?? 0), 0)
-      .toFixed(2)
-  ));
-  const actualDeliveredPercent = buckets.map((_bucket, index) => {
-    const contractTotal = contract[index];
-    const deliveredTotal = delivered[index];
-
-    if (!Number.isFinite(contractTotal) || contractTotal <= 0) {
-      return 0;
+  function bucketTotal(bucket, totals) {
+    const observed = bucket.monthStamps.filter(stamp => totals.has(stamp));
+    return observed.length ? Number(observed.reduce((sum, stamp) => sum + totals.get(stamp), 0).toFixed(2)) : null;
+  }
+  const contract = buckets.map(bucket => bucketTotal(bucket, contractTotals));
+  const delivered = buckets.map(bucket => bucketTotal(bucket, deliveredTotals));
+  for (let index = 0; index < buckets.length; index++) {
+    if (!contract[index] && !delivered[index]) {
+      contract[index] = null;
+      delivered[index] = null;
     }
-
-    return Number((deliveredTotal / contractTotal).toFixed(4));
-  });
-  const deliveredPercent = actualDeliveredPercent.map((value) =>
-    Math.min(Math.max(value, 0), 1)
+  }
+  const actualDeliveredPercent = contract.map((total, index) =>
+    total > 0 && delivered[index] != null ? Number((delivered[index] / total).toFixed(4)) : null
   );
-  const deliveredForChart = delivered.map((value, index) => {
-    const contractTotal = contract[index];
-
-    if (!Number.isFinite(contractTotal) || contractTotal <= 0) {
-      return 0;
-    }
-
-    return Math.min(Math.max(value, 0), contractTotal);
-  });
+  const deliveredPercent = actualDeliveredPercent.map(value => value == null ? null : Math.min(Math.max(value, 0), 1));
+  const deliveredForChart = delivered.map((value, index) =>
+    value == null || !(contract[index] > 0) ? null : Math.min(Math.max(value, 0), contract[index])
+  );
   const tooltipLookup = Object.fromEntries(
     buckets.map((bucket, index) => [
       bucket.label,
@@ -4318,19 +4329,19 @@ function OtdChartTooltip(props) {
                 seriesId: 'otd-contract',
                 color: 'var(--chart-line)',
                 formattedLabel: 'Contract Commitment',
-                formattedValue: formatUnits(bucketValues.contract)
+                formattedValue: bucketValues.contract == null ? '—' : formatUnits(bucketValues.contract)
               },
               {
                 seriesId: 'otd-delivered',
                 color: 'var(--chart-secondary-line)',
                 formattedLabel: 'Actuals Delivered',
-                formattedValue: formatUnits(bucketValues.delivered)
+                formattedValue: bucketValues.delivered == null ? '—' : formatUnits(bucketValues.delivered)
               },
               {
                 seriesId: 'otd-percent',
                 color: 'var(--chart-accent-line)',
                 formattedLabel: 'Percent Delivered',
-                formattedValue: formatPercentValue(bucketValues.deliveredPercent)
+                formattedValue: bucketValues.deliveredPercent == null ? '—' : formatPercentValue(bucketValues.deliveredPercent)
               }
             ]
           });
@@ -4874,6 +4885,7 @@ function GlobalFilterField({
   options,
   value,
   onChange,
+  observedFacilities,
   businessUnitHierarchy = []
 }) {
   if (dimension.key === 'division') {
@@ -4904,6 +4916,7 @@ function GlobalFilterField({
           {dimension.label}
         </label>
         <FacilityHierarchyFilter
+          observedFacilities={observedFacilities}
           inputId={`global-filter-${dimension.key}`}
           options={options}
           value={value}
@@ -6274,18 +6287,36 @@ export default function App() {
       lastSdsBuLog.current = signature;
     }
   }, [dashboardRowsByMetric]);
+  const selectableRows = useMemo(() => Object.fromEntries(
+    Object.entries(dashboardRowsByMetric).filter(([metric]) => ENABLED_CHART_KEYS.includes(metric))
+      .map(([metric, rows]) => [metric, getSelectableRows(rows, metric, selectedDateRange)])
+  ), [dashboardRowsByMetric, selectedDateRange]);
+  const candidatesByDimension = useMemo(() => {
+    const filters = normalizeGlobalFilters(globalFilters);
+    return Object.fromEntries(GLOBAL_FILTER_DIMENSIONS.map(({ key }) => {
+      const others = { ...filters, [key]: [] };
+      const scoped = Object.values(others).some(values => values.length)
+        ? Object.fromEntries(Object.entries(selectableRows).map(([metric, rows]) =>
+          [metric, applyGlobalFilters(rows, metric, others)]))
+        : selectableRows;
+      return [key, scoped];
+    }));
+  }, [selectableRows, globalFilters]);
   const globalFilterOptions = useMemo(() => Object.fromEntries(
-    GLOBAL_FILTER_DIMENSIONS.map(({ key }) => [
-      key,
-      getGlobalFilterOptions(dashboardRowsByMetric, key)
-    ])
-  ), [dashboardRowsByMetric]);
-  const businessUnitHierarchy = useMemo(
-    () => getBusinessUnitHierarchy(dashboardRowsByMetric), [dashboardRowsByMetric]
-  );
+    GLOBAL_FILTER_DIMENSIONS.map(({ key }) => [key, getGlobalFilterOptions(candidatesByDimension[key], key)])
+  ), [candidatesByDimension]);
+  const businessUnitHierarchy = useMemo(() => getBusinessUnitHierarchy(candidatesByDimension.businessUnit), [candidatesByDimension]);
+  const observedFacilities = useMemo(() => {
+    const names = new Set();
+    for (const [metric, rows] of Object.entries(candidatesByDimension.facility)) {
+      const field = GLOBAL_FILTER_FIELD_MAP[metric]?.facility;
+      for (const row of rows) names.add(String(row.__facility_original || row[field] || '').trim().toLowerCase());
+    }
+    return names;
+  }, [candidatesByDimension]);
   const activeGlobalFilters = useMemo(
-    () => normalizeGlobalFilters(globalFilters, globalFilterOptions),
-    [globalFilters, globalFilterOptions]
+    () => normalizeGlobalFilters(globalFilters),
+    [globalFilters]
   );
   const activeGlobalFilterCount = Object.values(activeGlobalFilters).reduce(
     (count, selectedValues) => count + selectedValues.length,
@@ -6437,11 +6468,8 @@ export default function App() {
     [controllableCostsNewState.rows, activeGlobalFilters]
   );
   const controllableNewChartFilterValueOptions = useMemo(
-    () => getFilterOptions(
-    unprocessedControllableCostsNewBaseRows,
-    activeControllableNewChartFilterField.value
-  ),
-    [unprocessedControllableCostsNewBaseRows, activeControllableNewChartFilterField.value]
+    () => getFilterOptions(getSelectableRows(unprocessedControllableCostsNewBaseRows, 'controllableCostsNew', selectedDateRange), activeControllableNewChartFilterField.value),
+    [unprocessedControllableCostsNewBaseRows, activeControllableNewChartFilterField.value, selectedDateRange]
   );
   const unprocessedControllableCostsNewRows = useChartFilterRows(
     unprocessedControllableCostsNewBaseRows, activeControllableNewChartFilterField.value, selectedControllableNewChartFilterValue
@@ -6678,11 +6706,8 @@ export default function App() {
     [sifState.rows, activeGlobalFilters]
   );
   const sifChartFilterValueOptions = useMemo(
-    () => getFilterOptions(
-    unprocessedSifBaseRows,
-    activeSifChartFilterField.value
-  ),
-    [unprocessedSifBaseRows, activeSifChartFilterField.value]
+    () => getFilterOptions(getSelectableRows(unprocessedSifBaseRows, 'sif', selectedDateRange), activeSifChartFilterField.value),
+    [unprocessedSifBaseRows, activeSifChartFilterField.value, selectedDateRange]
   );
   const filteredSifRows = useChartFilterRows(
     unprocessedSifBaseRows, activeSifChartFilterField.value, selectedSifChartFilterValue
@@ -6776,11 +6801,8 @@ export default function App() {
     [potentialSifState.rows, activeGlobalFilters]
   );
   const potentialSifChartFilterValueOptions = useMemo(
-    () => getFilterOptions(
-    unprocessedPotentialSifBaseRows,
-    activePotentialSifChartFilterField.value
-  ),
-    [unprocessedPotentialSifBaseRows, activePotentialSifChartFilterField.value]
+    () => getFilterOptions(getSelectableRows(unprocessedPotentialSifBaseRows, 'potentialSif', selectedDateRange), activePotentialSifChartFilterField.value),
+    [unprocessedPotentialSifBaseRows, activePotentialSifChartFilterField.value, selectedDateRange]
   );
   const filteredPotentialSifRows = useChartFilterRows(
     unprocessedPotentialSifBaseRows, activePotentialSifChartFilterField.value, selectedPotentialSifChartFilterValue
@@ -6874,11 +6896,8 @@ export default function App() {
     [nmfrState.rows, activeGlobalFilters]
   );
   const nmfrChartFilterValueOptions = useMemo(
-    () => getFilterOptions(
-    unprocessedNmfrBaseRows,
-    activeNmfrChartFilterField.value
-  ),
-    [unprocessedNmfrBaseRows, activeNmfrChartFilterField.value]
+    () => getFilterOptions(getSelectableRows(unprocessedNmfrBaseRows, 'nmfr', selectedDateRange), activeNmfrChartFilterField.value),
+    [unprocessedNmfrBaseRows, activeNmfrChartFilterField.value, selectedDateRange]
   );
   const filteredNmfrRows = useChartFilterRows(
     unprocessedNmfrBaseRows, activeNmfrChartFilterField.value, selectedNmfrChartFilterValue
@@ -6981,11 +7000,8 @@ export default function App() {
     [otdState.rows, activeGlobalFilters]
   );
   const otdChartFilterValueOptions = useMemo(
-    () => getFilterOptions(
-    unprocessedOtdBaseRows,
-    activeOtdChartFilterField.value
-  ),
-    [unprocessedOtdBaseRows, activeOtdChartFilterField.value]
+    () => getFilterOptions(getSelectableRows(unprocessedOtdBaseRows, 'otd', selectedDateRange), activeOtdChartFilterField.value),
+    [unprocessedOtdBaseRows, activeOtdChartFilterField.value, selectedDateRange]
   );
   const unprocessedOtdRows = useChartFilterRows(
     unprocessedOtdBaseRows, activeOtdChartFilterField.value, selectedOtdChartFilterValue
@@ -7028,7 +7044,7 @@ export default function App() {
   const currentOtdMonthStamp = lastCompletedPerformanceMonthStamp;
   const otdOverallContract = sumNumericValues(otdMonthlySummaryData.contract);
   const otdOverallDelivered = sumNumericValues(otdMonthlySummaryData.delivered);
-  const otdSummaryValue = otdOverallContract > 0
+  const otdSummaryValue = otdOverallContract > 0 && otdMonthlySummaryData.delivered.some(hasKpiValue)
     ? formatPercentValue(otdOverallDelivered / otdOverallContract)
     : '--';
   const otdLastDeliveredIndex = otdGoalForecastData.delivered.reduce(
@@ -7043,7 +7059,7 @@ export default function App() {
   const otdGoalForecastSeriesValues = otdGoalForecastData.deliveredPercent.filter(
     (_value, index) =>
       otdGoalForecastData.bucketEndStamps[index] < currentOtdMonthStamp &&
-      index <= otdLastDeliveredIndex &&
+      hasKpiValue(_value) && index <= otdLastDeliveredIndex &&
       otdGoalForecastData.contract[index] > 0
   );
   const otdGoalCalculation = useCalculatedMetricGoalLine({
@@ -7252,11 +7268,8 @@ export default function App() {
     [laborNewState.rows, activeGlobalFilters]
   );
   const laborNewChartFilterValueOptions = useMemo(
-    () => getFilterOptions(
-    unprocessedLaborNewBaseRows,
-    activeLaborNewChartFilterField.value
-  ),
-    [unprocessedLaborNewBaseRows, activeLaborNewChartFilterField.value]
+    () => getFilterOptions(getSelectableRows(unprocessedLaborNewBaseRows, 'laborNew', selectedDateRange), activeLaborNewChartFilterField.value),
+    [unprocessedLaborNewBaseRows, activeLaborNewChartFilterField.value, selectedDateRange]
   );
   const unprocessedLaborNewRows = useChartFilterRows(
     unprocessedLaborNewBaseRows, activeLaborNewChartFilterField.value, selectedLaborNewChartFilterValue
@@ -7692,7 +7705,7 @@ export default function App() {
     timeline: otdViewMode,
     timelineLabel: OTD_VIEW_CONFIG[otdViewMode]?.label,
     monthlyValues: otdMonthlyPerformanceData.deliveredPercent.filter(
-      (_value, index) => otdMonthlyPerformanceData.contract[index] > 0
+      (_value, index) => hasKpiValue(_value) && otdMonthlyPerformanceData.contract[index] > 0
     ),
     forecastCalculation: otdGoalCalculation,
     valueFormatter: formatPercentValue
@@ -7877,7 +7890,7 @@ export default function App() {
     const rows = customerEscapesFilterField === 'facility'
       ? getCustomerEscapesEntries(unprocessedCustomerEscapesBaseRows, selectedDateRange)
         .filter((entry) => entry.value > 0)
-      : unprocessedCustomerEscapesBaseRows;
+      : getSelectableRows(unprocessedCustomerEscapesBaseRows, 'customerEscapes', selectedDateRange);
     return getFilterOptions(rows, customerEscapesFilterField);
   }, [unprocessedCustomerEscapesBaseRows, customerEscapesFilterField, selectedDateRange]);
   const filteredCustomerEscapesRows = useMemo(() => {
@@ -8953,6 +8966,7 @@ export default function App() {
                           key={dimension.key}
                           dimension={dimension}
                           options={globalFilterOptions[dimension.key]}
+                          observedFacilities={observedFacilities}
                           businessUnitHierarchy={businessUnitHierarchy}
                           value={activeGlobalFilters[dimension.key]}
                           onChange={(nextValues) => {

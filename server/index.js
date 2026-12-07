@@ -206,30 +206,44 @@ app.get('/nmfr-test', async (req, res) => {
   }
 });
 
+const reportSource = Symbol('requirements source row');
+
+async function readRequirementsRows(card, keepSource = false) {
+  let payload;
+  if (card.id === 'nmfr') {
+    payload = await readDashboardNmfr();
+  } else if (card.safetyCache) {
+    payload = getSafetyMetricPayload(await getCachedSqlDataset(card.safetyCache), card.metric);
+  } else if (card.scope === 'labor-new') {
+    payload = await readLaborUtilizationNewData();
+  } else {
+    payload = await getCachedSqlDataset(card.scope);
+  }
+  // Keep each input row linked through mapping and exclusion, including duplicate records.
+  const rows = keepSource ? payload.rows.map(source => ({ ...source, [reportSource]: source })) : payload.rows;
+  const facilities = await applyFacilityGroupingsToPayload({ rows }, card.scope);
+  const grouped = await applyBuGroupingsToPayload(facilities, card.scope);
+  if (grouped.businessUnitGroupingWarning) throw new Error(grouped.businessUnitGroupingWarning);
+  const divisions = await applyDivisionGroupingsToPayload(grouped);
+  if (divisions.divisionGroupingWarning) throw new Error(divisions.divisionGroupingWarning);
+  return divisions.rows;
+}
+
 app.get('/requirements-test', async (req, res) => {
   try {
-    const { findRequirementsCard, renderRequirementsPage, buildRequirementsWorkbook } =
+    const { findRequirementsCard, renderRequirementsPage, buildRequirementsWorkbook, buildMissingDataWorkbook } =
       await import('./diagnostics/requirementsReport.js');
+    if (req.query.report === 'missing-data') {
+      const workbook = await buildMissingDataWorkbook(
+        card => readRequirementsRows(card, true), row => row[reportSource]
+      );
+      return res.attachment('qmi-missing-data.xlsx').send(workbook);
+    }
     if (req.query.card === undefined) return res.type('html').send(renderRequirementsPage());
     const card = findRequirementsCard(req.query.card);
     if (!card) return res.sendStatus(404);
 
-    let payload;
-    if (card.id === 'nmfr') {
-      payload = await readDashboardNmfr();
-    } else if (card.safetyCache) {
-      payload = getSafetyMetricPayload(await getCachedSqlDataset(card.safetyCache), card.metric);
-    } else if (card.scope === 'labor-new') {
-      payload = await readLaborUtilizationNewData();
-    } else {
-      payload = await getCachedSqlDataset(card.scope);
-    }
-    const facilities = await applyFacilityGroupingsToPayload({ rows: payload.rows }, card.scope);
-    const grouped = await applyBuGroupingsToPayload(facilities, card.scope);
-    if (grouped.businessUnitGroupingWarning) throw new Error(grouped.businessUnitGroupingWarning);
-    const divisions = await applyDivisionGroupingsToPayload(grouped);
-    if (divisions.divisionGroupingWarning) throw new Error(divisions.divisionGroupingWarning);
-    const workbook = buildRequirementsWorkbook(card, divisions.rows);
+    const workbook = buildRequirementsWorkbook(card, await readRequirementsRows(card));
     return res.attachment(`qmi-1.0-${card.id}-mapping.xlsx`).send(workbook);
   } catch (error) {
     logError('requirements-test', 'Unable to generate the requirements workbook.', error);

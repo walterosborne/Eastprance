@@ -31,12 +31,7 @@ import {
 import {
   Autocomplete,
   Checkbox,
-  Button,
   Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControlLabel,
   FormControl,
   MenuItem,
   Paper,
@@ -9058,27 +9053,39 @@ export default function App() {
                 </div>
 
                 {presetPrompt && (
-                  <Dialog open onClose={() => setPresetPrompt(null)} aria-labelledby="preset-confirm-title">
-                    <DialogTitle id="preset-confirm-title">
+                  <Dialog
+                    open
+                    className="preset-confirm"
+                    onClose={() => setPresetPrompt(null)}
+                    aria-labelledby="preset-confirm-title"
+                    aria-describedby="preset-confirm-description"
+                  >
+                    <h2 id="preset-confirm-title">
                       {presetPrompt.action === 'clear' ? 'Clear' : 'Overwrite'} slot {presetPrompt.slot}?
-                    </DialogTitle>
-                    <DialogContent>
-                      <p>{presetPrompt.action === 'clear'
-                        ? `This will clear “${presetPrompt.name}” from this slot.`
-                        : `This will replace “${presetPrompt.name}” with your current settings.`}</p>
-                      <FormControlLabel
-                        control={<Checkbox checked={skipPresetPrompt} onChange={event => setSkipPresetPrompt(event.target.checked)} />}
-                        label={presetPrompt.action === 'clear'
-                          ? 'Don’t show this again when clearing presets in this browser'
-                          : 'Don’t show this again when overwriting presets in this browser'}
+                    </h2>
+                    <p id="preset-confirm-description">
+                      {presetPrompt.action === 'clear'
+                        ? `Remove “${presetPrompt.name}” from this slot.`
+                        : `Replace “${presetPrompt.name}” with your current settings.`}
+                    </p>
+                    <label className="preset-confirm-preference">
+                      <input
+                        type="checkbox"
+                        checked={skipPresetPrompt}
+                        onChange={event => setSkipPresetPrompt(event.target.checked)}
                       />
-                    </DialogContent>
-                    <DialogActions>
-                      <Button autoFocus onClick={() => setPresetPrompt(null)}>Cancel</Button>
-                      <Button onClick={confirmPresetAction}>
+                      {presetPrompt.action === 'clear'
+                        ? 'Skip clear confirmations in this browser'
+                        : 'Skip overwrite confirmations in this browser'}
+                    </label>
+                    <div className="preset-confirm-actions">
+                      <button type="button" className="preset-action-button" autoFocus onClick={() => setPresetPrompt(null)}>
+                        Cancel
+                      </button>
+                      <button type="button" className="preset-action-button preset-action-button-primary" onClick={confirmPresetAction}>
                         {presetPrompt.action === 'clear' ? 'Clear' : 'Overwrite'}
-                      </Button>
-                    </DialogActions>
+                      </button>
+                    </div>
                   </Dialog>
                 )}
 

@@ -864,6 +864,51 @@ a.branding-banner-main:hover {
   cursor: not-allowed;
 }
 
+.preset-confirm .MuiDialog-paper {
+  width: min(24rem, calc(100% - 2rem));
+  margin: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  box-shadow: 0 12px 32px var(--popover-shadow);
+}
+
+.preset-confirm h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.preset-confirm p {
+  margin: 0.4rem 0 1rem;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.preset-confirm-preference {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.preset-confirm-preference input {
+  margin: 0;
+  accent-color: var(--selected-bg);
+}
+
+.preset-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
 .preset-toolbar-message {
   margin: 0;
   font-size: 0.76rem;

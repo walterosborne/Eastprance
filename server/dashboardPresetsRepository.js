@@ -92,12 +92,31 @@ export async function readDashboardPresetsOverview(currentUser) {
   }
 }
 
-export async function saveDashboardPreset(currentUser, slot, name, state) {
+function requirePresetUser(currentUser) {
   if (!currentUser.my_id) {
     const error = new Error(missingPresetId);
     error.statusCode = 422;
     throw error;
   }
+}
+
+export async function clearDashboardPreset(currentUser, slot) {
+  requirePresetUser(currentUser);
+  const presetSlot = validatePresetSlot(slot);
+  await executeDatabricksQuery({
+    scope: 'presets',
+    tableName: 'integrated_operations_dev.analytics.dashboard_presets',
+    query: `DELETE FROM ${DASHBOARD_PRESETS_TABLE_SQL} WHERE MyID = :myId AND PresetSlot = :presetSlot`,
+    parameters: [
+      { name: 'myId', value: String(currentUser.my_id), type: 'STRING' },
+      { name: 'presetSlot', value: String(presetSlot), type: 'BIGINT' }
+    ]
+  });
+  return queryPresetsForUser(currentUser.my_id);
+}
+
+export async function saveDashboardPreset(currentUser, slot, name, state) {
+  requirePresetUser(currentUser);
   const stopTimer = createTimer();
   const presetSlot = validatePresetSlot(slot);
   const presetName = normalizeText(name) || `Preset ${presetSlot}`;

@@ -5382,7 +5382,7 @@ export default function App() {
     kind: '',
     message: ''
   });
-  const [isSavingPreset, setIsSavingPreset] = useState(false);
+  const [presetAction, setPresetAction] = useState(null);
   const [isPresetToolbarOpen, setIsPresetToolbarOpen] = useState(false);
   const [hasShownPaletteInfoToast, setHasShownPaletteInfoToast] = useState(() =>
     hasSeenPaletteInfoToast()
@@ -8056,7 +8056,7 @@ export default function App() {
     !dashboardPresetsState.loading &&
     dashboardPresetsState.storageAvailable &&
     Boolean(dashboardPresetsState.currentUser?.my_id) &&
-    !isSavingPreset;
+    !presetAction;
   const presetUser = dashboardPresetsState.currentUser;
   const displayName = presetUser?.identity_source === 'hardcoded-fallback'
     ? presetUser.name
@@ -8498,12 +8498,31 @@ export default function App() {
     applyDashboardPresetState(state, selectedPreset.name);
   };
 
+  const handleResetPreset = async () => {
+    if (!canSavePresets || !selectedPreset) return;
+    if (!window.confirm(`Clear slot ${selectedPresetSlot} (${selectedPreset.name})?`)) return;
+
+    setPresetAction('reset');
+    setPresetStatus({ kind: '', message: '' });
+    try {
+      const { presets } = await fetchApiJson('presets', `/api/dashboard-presets/${selectedPresetSlot}`, { method: 'DELETE' });
+      setDashboardPresetsState(current => ({ ...current, presets }));
+      setPresetStatus({ kind: 'success', message: `Cleared slot ${selectedPresetSlot}.` });
+    } catch (error) {
+      setPresetStatus({ kind: 'error', message: error.message || 'Unable to clear the selected preset.' });
+    } finally {
+      setPresetAction(null);
+    }
+  };
+
   const handleSavePreset = async () => {
     if (!canSavePresets) {
       return;
     }
 
-    setIsSavingPreset(true);
+    if (selectedPreset && !window.confirm(`Overwrite slot ${selectedPresetSlot} (${selectedPreset.name}) with your current settings?`)) return;
+
+    setPresetAction('save');
     setPresetStatus({
       kind: '',
       message: ''
@@ -8602,7 +8621,7 @@ export default function App() {
         message: error.message || 'Unable to save the selected preset.'
       });
     } finally {
-      setIsSavingPreset(false);
+      setPresetAction(null);
     }
   };
 
@@ -8937,6 +8956,7 @@ export default function App() {
                           key={slot}
                           type="button"
                           className={`preset-slot-button${selectedPresetSlot === slot ? ' preset-slot-button-active' : ''}${preset ? ' preset-slot-button-filled' : ''}`}
+                          disabled={Boolean(presetAction)}
                           aria-pressed={selectedPresetSlot === slot}
                           onClick={() => {
                             setSelectedPresetSlot(slot);
@@ -8959,6 +8979,7 @@ export default function App() {
                     <input
                       type="text"
                       className="preset-name-input"
+                      disabled={Boolean(presetAction)}
                       value={presetNameInput}
                       maxLength={100}
                       onChange={(event) => {
@@ -8975,8 +8996,17 @@ export default function App() {
                     <button
                       type="button"
                       className="preset-action-button"
+                      onClick={handleResetPreset}
+                      disabled={!selectedPreset || !canSavePresets}
+                    >
+                      {presetAction === 'reset' ? 'Resetting...' : 'Reset'}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="preset-action-button"
                       onClick={handleLoadPreset}
-                      disabled={!canLoadSelectedPreset}
+                      disabled={!canLoadSelectedPreset || Boolean(presetAction)}
                     >
                       Load
                     </button>
@@ -8987,7 +9017,7 @@ export default function App() {
                       onClick={handleSavePreset}
                       disabled={!canSavePresets}
                     >
-                      {isSavingPreset ? 'Saving...' : 'Save'}
+                      {presetAction === 'save' ? 'Saving...' : selectedPreset ? 'Overwrite' : 'Save'}
                     </button>
                   </div>
                 </div>

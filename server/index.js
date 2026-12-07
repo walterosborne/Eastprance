@@ -37,6 +37,7 @@ import { readControllableCostsHanaData } from './controllableCostsHanaRepository
 import { readControllableCostsNewData } from './controllableCostsNewRepository.js';
 import { readCurrentUser } from './currentUserRepository.js';
 import {
+  clearDashboardPreset,
   readDashboardPresetsOverview,
   saveDashboardPreset
 } from './dashboardPresetsRepository.js';
@@ -451,6 +452,21 @@ app.get('/api/dashboard-presets', async (request, response) => {
 
     sendAuthenticationAwareError(response, error, {
       message: 'Unable to load dashboard presets.',
+      error: error.message,
+      requestId: request.requestId ?? null,
+      authDiagnosticsVersion: IDENTITY_DIAGNOSTICS_VERSION
+    });
+  }
+});
+
+app.delete('/api/dashboard-presets/:slot', async (request, response) => {
+  try {
+    const currentUser = await readCurrentUser(request);
+    const presets = await clearDashboardPreset(currentUser, request.params.slot);
+    response.json({ presets });
+  } catch (error) {
+    sendAuthenticationAwareError(response, error, {
+      message: 'Unable to clear dashboard preset.',
       error: error.message,
       requestId: request.requestId ?? null,
       authDiagnosticsVersion: IDENTITY_DIAGNOSTICS_VERSION

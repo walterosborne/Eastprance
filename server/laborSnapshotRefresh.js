@@ -44,6 +44,7 @@ function sameSignature(left, right) {
 async function checkAndPublish(pool, force) {
   const before = await readSignature(pool);
   if (!force && sameSignature(before, await publishedSignature())) return 'Labor source unchanged.';
+  console.info('[labor-refresh] Rebuilding snapshot from DBM.', { sourceDate: before.date, rowCount: before.count });
   const rows = await extractJoinedLaborRows();
   if (!rows.length) throw new Error('Empty labor extract. Refresh stopped.');
   const stage = laborSnapshot + '_stage_' + randomUUID().replaceAll('-', '');
@@ -104,17 +105,18 @@ export function startLaborRefreshScheduler() {
   function schedule() {
     if (stopped) return;
     const next = getNextRefreshDate(new Date(), 'America/New_York', 3, 0);
-    timer = setTimeout(async () => {
-      try {
-        console.info('[labor-refresh]', await refreshLaborSnapshot());
-      } catch (error) {
-        console.error('[labor-refresh] Daily refresh failed:', error.message);
-      } finally {
-        schedule();
-      }
-    }, Math.max(1, next.getTime() - Date.now()));
+    timer = setTimeout(check, Math.max(1, next.getTime() - Date.now()));
     timer.unref();
   }
-  schedule();
+  async function check() {
+    try {
+      console.info('[labor-refresh]', await refreshLaborSnapshot());
+    } catch (error) {
+      console.error('[labor-refresh] Snapshot check failed:', error.message);
+    } finally {
+      schedule();
+    }
+  }
+  void check();
   return () => { stopped = true; clearTimeout(timer); };
 }

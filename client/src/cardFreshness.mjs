@@ -24,7 +24,7 @@ function projectedDate(kind, year, monthIndex) {
   return new Date(Date.UTC(year, monthIndex, day));
 }
 
-export function cardFreshness(kind, state, now = new Date()) {
+export function cardFreshness(kind, state) {
   if (kind === 'live') {
     const date = new Date(state.refreshedAt || NaN);
     return Number.isFinite(date.getTime())
@@ -37,7 +37,10 @@ export function cardFreshness(kind, state, now = new Date()) {
     ? `Last updated ${calendarDate.format(new Date(updated + 'T00:00:00Z'))}`
     : 'Last update date unavailable';
   let next = 'the day after fiscal month-end';
-  const today = easternDay.format(now);
+  if (!updated) {
+    const schedule = { cost: next, labor: 'during days 1–5 of each month', otd: 'on the third Monday of each month' };
+    return `${last} · Next update expected ${schedule[kind]}.`;
+  }
   if (kind === 'cost') {
     const candidates = (state.fiscalMonthEnds || []).flatMap(value => {
       if (!/^\d{4}-\d\d-\d\d$/.test(value)) return [];
@@ -45,18 +48,16 @@ export function cardFreshness(kind, state, now = new Date()) {
       if (!Number.isFinite(end.getTime()) || end.toISOString().slice(0, 10) !== value) return [];
       end.setUTCDate(end.getUTCDate() + 1);
       const date = end.toISOString().slice(0, 10);
-      return date >= today && date !== updated ? [date] : [];
+      return date > updated ? [date] : [];
     });
     const first = candidates.sort()[0];
     if (first) next = calendarDate.format(new Date(first + 'T00:00:00Z'));
   } else {
-    const [year, month, day] = today.split('-').map(Number);
-    const deadline = projectedDate(kind, year, month - 1).getUTCDate();
-    const alreadyUpdated = kind === 'labor'
-      ? updated?.slice(0, 7) === today.slice(0, 7)
-      : updated === today && day === deadline;
-    const nextMonth = day > deadline || alreadyUpdated ? month : month - 1;
-    const end = projectedDate(kind, year, nextMonth);
+    const [year, month, day] = updated.split('-').map(Number);
+    const thisMonth = projectedDate(kind, year, month - 1);
+    const end = kind === 'otd' && day < thisMonth.getUTCDate()
+      ? thisMonth
+      : projectedDate(kind, year, month);
     next = kind === 'labor'
       ? `${end.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })} 1–5, ${end.getUTCFullYear()}`
       : calendarDate.format(end);

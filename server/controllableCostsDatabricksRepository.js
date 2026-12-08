@@ -949,7 +949,7 @@ async function readFiscalMonthEnds() {
         WITH periods AS (
           SELECT fiscal_year_period, MIN(date_sql) AS first_day, MAX(date_sql) AS last_day
           FROM common.core.enterprise_calendar
-          WHERE date_sql >= date_sub(current_date(), 60) AND fiscal_year_period IS NOT NULL
+          WHERE fiscal_year_period IS NOT NULL
           GROUP BY fiscal_year_period
         ), boundaries AS (
           SELECT last_day, LEAD(first_day) OVER (ORDER BY first_day) AS next_start
@@ -958,8 +958,7 @@ async function readFiscalMonthEnds() {
         SELECT CAST(last_day AS STRING) AS month_end
         FROM boundaries
         WHERE next_start = date_add(last_day, 1)
-        ORDER BY last_day
-        LIMIT 18`
+        ORDER BY last_day`
     });
     return rows.map(row => row.month_end);
   } catch (error) {

@@ -215,8 +215,12 @@ export function isDefenseLaborRow(row, lookup) {
   return sector ?? (normalizeId(row.cost_center_sector) === 'NGRBT');
 }
 
+export function resolveLaborDivision(row, lookup) {
+  return lookup.divisions?.get(monthKey(row.my_id, row.year, row.month)) ?? row.division;
+}
+
 export function isWsLabor(row, lookup) {
-  const division = lookup.divisions?.get(monthKey(row.my_id, row.year, row.month)) ?? row.division;
+  const division = resolveLaborDivision(row, lookup);
   return normalizeId(division).replace(/^DS\s+/, '') === 'WEAPON SYSTEMS';
 }
 
@@ -235,7 +239,7 @@ export function joinLaborFacilities(laborRows, rosterLookup) {
     const result = {
       year: row.year,
       month: row.month,
-      division: rosterLookup.divisions?.get(employeeMonth) ?? row.division,
+      division: resolveLaborDivision(row, rosterLookup),
       business_unit: rosterLookup.businessUnits?.get(employeeMonth) ?? row.business_unit,
       cost_center: row.cost_center,
       facility: facility?.city ?? '',

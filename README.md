@@ -25,6 +25,8 @@ Filter presets are stored separately from metric data. The API uses the signed-i
 
 ## Data refresh
 
+The card info tooltip shows the labor source update date, the cost or OTD table revision date, or the last successful dataset refresh for live cards. Labor updates during days 1–5 and OTD on the third Monday (Eastern calendar). Costs update one calendar day after fiscal month-end. Until the fiscal calendar table is available, set the optional server variable `QMI_FISCAL_MONTH_ENDS` to comma-separated fiscal closing dates in `YYYY-MM-DD` format. With no upcoming date configured, the tooltip displays the fiscal update rule.
+
 **Metric caches.** Each Express process keeps the registered cost, delivery, escapes, and safety datasets in memory. It loads them at startup and refreshes them daily at 5 a.m. Eastern by default. A request for an empty cache starts a load. Concurrent requests for the same dataset share the in-progress load. A successful load replaces the cached data. A failed refresh records the error, and routes using the default cache settings surface it to the caller. [Cache and schedule](server/sqlDatasetCache.js)
 
 **Labor snapshot.** Labor has a separate 3 a.m. Eastern check. The refresh compares the DBM source's latest update date and row count with the published snapshot metadata. A change to either value or to the facility-mapping version triggers a rebuild. [Refresh job](server/laborSnapshotRefresh.js)

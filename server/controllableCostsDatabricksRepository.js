@@ -533,7 +533,9 @@ async function readLedgerCostPages({ scope, tableName }) {
     });
     for (const row of page.rows) rows.push(row);
     // A short inline response can still have ledger groups after its cursor.
-    if (!page.truncated && page.rows.length === 0) return rows;
+    if (!page.truncated && page.rows.length === 0) {
+      return { rows, sourceUpdatedAt: history.rows[0].timestamp };
+    }
 
     const last = page.rows.at(-1);
     if (!last) throw new Error('Databricks cost page exceeded the byte limit before returning a row.');
@@ -941,7 +943,7 @@ async function readDatabricksCostDataset({
   scope,
   tableName,
   query,
-  readSourceRows = async (options) => (await executeDatabricksCostQuery(options)).rows,
+  readSourceRows = executeDatabricksCostQuery,
   sourceKind,
   sourceFilter,
   exactSqlExtractScope = false,
@@ -955,13 +957,13 @@ async function readDatabricksCostDataset({
   });
 
   try {
-    const [sourceRows, dimensions, controllability] = await Promise.all([
+    const [ledger, dimensions, controllability] = await Promise.all([
       readSourceRows({ scope, tableName, query }),
       readDbmDimensionLookups(),
       reportOnly ? null : readControllabilityLookups()
     ]);
     const payload = buildMappedPayload({
-      sourceRows,
+      sourceRows: ledger.rows,
       dimensions,
       controllability,
       tableName,
@@ -971,6 +973,8 @@ async function readDatabricksCostDataset({
       reportOnly,
       amountField
     });
+
+    payload.sourceUpdatedAt = ledger.sourceUpdatedAt;
 
     logDebug(scope, `Databricks ${sourceKind} controllable costs load completed.`, {
       tableName: payload.tableName,

@@ -226,7 +226,7 @@ async function loadLaborSnapshot() {
   if (!Number.isSafeInteger(version) || version < 0) throw new Error('Invalid labor snapshot version.');
   if (cachedSnapshot?.version === version) return cachedSnapshot.payload;
   const source = `${laborSnapshot} VERSION AS OF ${version}`;
-  const [count] = await run(`SELECT COUNT(*) AS n FROM ${source}`);
+  const [count] = await run(`SELECT COUNT(*) AS n, CAST(MAX(labor_update_date) AS DATE) AS source_date FROM ${source}`);
   const rows = [];
   const pageSize = 20000;
   const concurrentPages = 3;
@@ -247,6 +247,7 @@ async function loadLaborSnapshot() {
   const payload = buildLaborUtilizationPayload(rows, {
     source: 'databricks', sourceLabel: laborSnapshot, requireCostCenter: true
   });
+  payload.sourceUpdatedAt = count.source_date;
   cachedSnapshot = { version, payload };
   return payload;
 }

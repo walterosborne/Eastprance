@@ -148,8 +148,8 @@ async function refreshDataset(scope, reason) {
     try {
       const payload = await entry.loader();
 
-      entry.payload = payload;
       entry.loadedAt = new Date();
+      entry.payload = { ...payload, refreshedAt: entry.loadedAt.toISOString() };
       entry.lastRefreshError = null;
 
       logDebug('cache', `${scope} dataset cache refreshed.`, {
@@ -160,7 +160,7 @@ async function refreshDataset(scope, reason) {
         duration: formatDuration(stopTimer())
       });
 
-      return payload;
+      return entry.payload;
     } catch (error) {
       entry.lastRefreshError = error;
       logError('cache', `${scope} dataset cache refresh failed.`, error, {

@@ -1,3 +1,4 @@
+import { cardFreshness } from './cardFreshness.mjs';
 import { ChartGoal, EmptyChartGoal, axisIncludingGoal, chartAxesWithGoal, percentGoalAxis } from './ChartGoal';
 import {
   assessCardMonth, isScorecardSourceRow, OTD_MONTH_COLUMNS, LABOR_MONTH_COLUMNS, SIF_KPI_ID,
@@ -10,7 +11,7 @@ import {
 } from '../../shared/scorecardMonths.mjs';
 import { getLastCompletedMonthStamp } from '../../shared/latestMonthOutlier.mjs';
 import {
-  excludeProcessingMonth, getProcessedDateRange, getProcessingMonthNote
+  excludeProcessingMonth, getProcessedDateRange
 } from './latestMonthProcessing.mjs';
 import { predictKpi, relativeChange, summarizeKpi } from './kpiComparison.mjs';
 import { getLatestDataMonth, hasKpiValue, KpiMonthLabel } from './KpiMonth';
@@ -4079,7 +4080,7 @@ function PerformanceIndicatorTooltipSection({ performanceStatus }) {
   );
 }
 
-function CardHeader({ title, info, tooltipLegend = null, performanceStatus = null, processingMonth = null }) {
+function CardHeader({ title, info, tooltipLegend = null, performanceStatus = null, freshness }) {
   const metricInfo = info || DEFAULT_METRIC_INFO;
 
   return (
@@ -4096,9 +4097,7 @@ function CardHeader({ title, info, tooltipLegend = null, performanceStatus = nul
           ?
         </button>
         <div className="card-info-tooltip" role="tooltip">
-          {Number.isFinite(processingMonth) && (
-            <p className="metric-info-paragraph">{getProcessingMonthNote(processingMonth)}</p>
-          )}
+          <p className="metric-info-paragraph">{freshness}</p>
           {SHOW_PERFORMANCE_INDICATORS && (
             <PerformanceIndicatorTooltipSection performanceStatus={performanceStatus} />
           )}
@@ -5086,7 +5085,7 @@ function DatabricksLaborHoursCard({
     () => applyGlobalFilters(state.rows, 'laborDatabricks', globalFilters),
     [state.rows, globalFilters]
   );
-  const { filteredRows, processingMonth, dateRange } = useCardProcessingRows(
+  const { filteredRows, dateRange } = useCardProcessingRows(
     scopedRows, 'laborDatabricks', selectedDateRange
   );
   const monthlyPoints = buildCardMonthlyPoints(filteredRows, 'laborDatabricks');
@@ -5110,7 +5109,7 @@ function DatabricksLaborHoursCard({
     <article className="analytics-card" style={{ order }}>
       <CardHeader
         title="Labor Hours (Databricks)"
-        processingMonth={processingMonth}
+        freshness={cardFreshness('labor', state)}
         info="Signed labor hours from Databricks for postings with hour units and GL accounts starting with 00041. The reference line is the average of the displayed periods with reported hours."
       />
       <div className="dashboard-grid">
@@ -5443,6 +5442,8 @@ export default function App() {
         }
 
         setControllableCostsState({
+          sourceUpdatedAt: payload.sourceUpdatedAt,
+          fiscalMonthEnds: payload.fiscalMonthEnds,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -5498,6 +5499,8 @@ export default function App() {
         }
 
         setControllableCostsNewState({
+          sourceUpdatedAt: payload.sourceUpdatedAt,
+          fiscalMonthEnds: payload.fiscalMonthEnds,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -5555,6 +5558,8 @@ export default function App() {
         }
 
         setControllableCostsHanaState({
+          sourceUpdatedAt: payload.sourceUpdatedAt,
+          fiscalMonthEnds: payload.fiscalMonthEnds,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -5598,6 +5603,7 @@ export default function App() {
         );
         if (!isMounted) return;
         setControllableCostsDatabricksRawState({
+          sourceUpdatedAt: payload.sourceUpdatedAt,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: ''
@@ -5632,6 +5638,8 @@ export default function App() {
           throw new Error(`Databricks returned ${payload.tableName || 'an unknown source'}. Restart the QMI server to load the current table.`);
         }
         setControllableCostsNewState({
+          sourceUpdatedAt: payload.sourceUpdatedAt,
+          fiscalMonthEnds: payload.fiscalMonthEnds,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -5664,6 +5672,7 @@ export default function App() {
         }
 
         setSifState({
+          refreshedAt: payload.refreshedAt,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -5709,6 +5718,7 @@ export default function App() {
         }
 
         setPotentialSifState({
+          refreshedAt: payload.refreshedAt,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -5754,6 +5764,7 @@ export default function App() {
         }
 
         setNmfrState({
+          refreshedAt: payload.refreshedAt,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -5791,6 +5802,7 @@ export default function App() {
       try {
         const payload = await fetchJson('customer-escapes', '/api/customer-escapes');
         if (isMounted) setCustomerEscapesState({
+          refreshedAt: payload.refreshedAt,
           rows: Array.isArray(payload.rows) ? payload.rows : [], loading: false, error: ''
         });
       } catch (error) {
@@ -5812,6 +5824,7 @@ export default function App() {
         }
 
         setOtdState({
+          sourceUpdatedAt: payload.sourceUpdatedAt,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -5857,6 +5870,7 @@ export default function App() {
         }
 
         setLaborState({
+          sourceUpdatedAt: payload.sourceUpdatedAt,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -5902,6 +5916,7 @@ export default function App() {
         }
 
         setLaborNewState({
+          sourceUpdatedAt: payload.sourceUpdatedAt,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -5947,6 +5962,7 @@ export default function App() {
         const payload = await fetchJson('labor-databricks', '/api/labor-databricks');
         if (isMounted) {
           setLaborDatabricksState({
+            sourceUpdatedAt: payload.sourceUpdatedAt,
             rows: Array.isArray(payload.rows) ? payload.rows : [],
             loading: false,
             error: ''
@@ -5975,6 +5991,7 @@ export default function App() {
         }
 
         setLaborHanaState({
+          sourceUpdatedAt: payload.sourceUpdatedAt,
           rows: Array.isArray(payload.rows) ? payload.rows : [],
           loading: false,
           error: '',
@@ -6374,7 +6391,6 @@ export default function App() {
   );
   const {
     filteredRows: filteredControllableCostsRows,
-    processingMonth: controllableCostsProcessingMonth,
     dateRange: controllableCostsDateRange,
     historicalDateRange: controllableCostsHistoricalDateRange
   } = useCardProcessingRows(
@@ -6476,7 +6492,6 @@ export default function App() {
   );
   const {
     filteredRows: filteredControllableCostsNewRows,
-    processingMonth: controllableCostsNewProcessingMonth,
     dateRange: controllableCostsNewDateRange,
     historicalDateRange: controllableCostsNewHistoricalDateRange
   } = useCardProcessingRows(
@@ -6597,7 +6612,6 @@ export default function App() {
   );
   const {
     filteredRows: filteredControllableCostsHanaRows,
-    processingMonth: controllableCostsHanaProcessingMonth,
     dateRange: controllableCostsHanaDateRange,
     historicalDateRange: controllableCostsHanaHistoricalDateRange
   } = useCardProcessingRows(
@@ -7008,7 +7022,6 @@ export default function App() {
   );
   const {
     filteredRows: filteredOtdRows,
-    processingMonth: otdProcessingMonth,
     dateRange: otdDateRange,
     historicalDateRange: otdHistoricalDateRange
   } = useCardProcessingRows(
@@ -7164,7 +7177,6 @@ export default function App() {
   );
   const {
     filteredRows: filteredLaborRows,
-    processingMonth: laborProcessingMonth,
     dateRange: laborDateRange,
     historicalDateRange: laborHistoricalDateRange
   } = useCardProcessingRows(
@@ -7276,7 +7288,6 @@ export default function App() {
   );
   const {
     filteredRows: filteredLaborNewRows,
-    processingMonth: laborNewProcessingMonth,
     dateRange: laborNewDateRange,
     historicalDateRange: laborNewHistoricalDateRange
   } = useCardProcessingRows(
@@ -7397,7 +7408,6 @@ export default function App() {
   );
   const {
     filteredRows: filteredLaborHanaRows,
-    processingMonth: laborHanaProcessingMonth,
     dateRange: laborHanaDateRange,
     historicalDateRange: laborHanaHistoricalDateRange
   } = useCardProcessingRows(
@@ -9116,7 +9126,7 @@ export default function App() {
             {visibleCards.controllableCosts && (
               <article className="analytics-card" style={{ order: 1 }}>
                 <CardHeader
-                  processingMonth={controllableCostsProcessingMonth}
+                  freshness={cardFreshness('cost', controllableCostsState)}
                   title="Controllable Costs"
                   info={controllableCostsMetricInfo}
                   tooltipLegend={controllableCostsCardTooltipLegend}
@@ -9317,7 +9327,7 @@ export default function App() {
             {visibleCards.controllableCostsNew && (
               <article className="analytics-card" style={{ order: 2 }}>
                 <CardHeader
-                  processingMonth={controllableCostsNewProcessingMonth}
+                  freshness={cardFreshness('cost', controllableCostsNewState)}
                   title="Controllable Costs"
                   info={controllableCostsNewMetricInfo}
                   tooltipLegend={controllableCostsNewCardTooltipLegend}
@@ -9533,7 +9543,7 @@ export default function App() {
             {visibleCards.controllableCostsHana && (
               <article className="analytics-card" style={{ order: 2 }}>
                 <CardHeader
-                  processingMonth={controllableCostsHanaProcessingMonth}
+                  freshness={cardFreshness('cost', controllableCostsHanaState)}
                   title="Controllable Costs — Databricks Processed"
                   info={controllableCostsHanaMetricInfo}
                   tooltipLegend={controllableCostsHanaCardTooltipLegend}
@@ -9769,6 +9779,7 @@ export default function App() {
             {visibleCards.sif && (
               <article className="analytics-card" style={{ order: 8 }}>
                 <CardHeader
+                  freshness={cardFreshness('live', sifState)}
                   title="SIF Incidents"
                   info={METRIC_INFO.sif}
                   tooltipLegend={sifCardTooltipLegend}
@@ -9960,6 +9971,7 @@ export default function App() {
             {visibleCards.potentialSif && (
               <article className="analytics-card" style={{ order: 7 }}>
                 <CardHeader
+                  freshness={cardFreshness('live', potentialSifState)}
                   title="Potential SIF Incidents"
                   info={METRIC_INFO.potentialSif}
                   tooltipLegend={potentialSifCardTooltipLegend}
@@ -10155,6 +10167,7 @@ export default function App() {
             {visibleCards.nmfr && (
               <article className="analytics-card" style={{ order: 5 }}>
                 <CardHeader
+                  freshness={cardFreshness('live', nmfrState)}
                   title="Near Miss Frequency Rate"
                   info={nmfrMetricInfo}
                   tooltipLegend={nmfrCardTooltipLegend}
@@ -10346,6 +10359,7 @@ export default function App() {
             {visibleCards.customerEscapes && (
               <article className="analytics-card" style={{ order: 7 }}>
                 <CardHeader
+                  freshness={cardFreshness('live', customerEscapesState)}
                   title="Customer Escapes"
                   info={customerEscapesMetricInfo}
                   tooltipLegend={isCustomerEscapesPalette
@@ -10521,7 +10535,7 @@ export default function App() {
             {visibleCards.otd && (
               <article className="analytics-card" style={{ order: 6 }}>
                 <CardHeader
-                  processingMonth={otdProcessingMonth}
+                  freshness={cardFreshness('otd', otdState)}
                   title="On Time Delivery (OTD)"
                   info={otdMetricInfo}
                   tooltipLegend={otdCardTooltipLegend}
@@ -10731,7 +10745,7 @@ export default function App() {
             {visibleCards.labor && (
               <article className="analytics-card" style={{ order: 3 }}>
                 <CardHeader
-                  processingMonth={laborProcessingMonth}
+                  freshness={cardFreshness('labor', laborState)}
                   title="Labor Utilization"
                   info={laborMetricInfo}
                   tooltipLegend={laborCardTooltipLegend}
@@ -10926,7 +10940,7 @@ export default function App() {
             {visibleCards.laborNew && (
               <article className="analytics-card" style={{ order: 4 }}>
                 <CardHeader
-                  processingMonth={laborNewProcessingMonth}
+                  freshness={cardFreshness('labor', laborNewState)}
                   title="Labor Utilization"
                   info={laborNewMetricInfo}
                   tooltipLegend={laborNewCardTooltipLegend}
@@ -11139,7 +11153,7 @@ export default function App() {
             {visibleCards.laborHana && (
               <article className="analytics-card" style={{ order: 4 }}>
                 <CardHeader
-                  processingMonth={laborHanaProcessingMonth}
+                  freshness={cardFreshness('labor', laborHanaState)}
                   title="Labor Utilization HANA"
                   info={laborHanaMetricInfo}
                   tooltipLegend={laborHanaCardTooltipLegend}

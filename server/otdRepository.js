@@ -61,6 +61,20 @@ export async function readOtdData() {
   const stopTimer = createTimer();
 
   try {
+    let revision = '';
+    let sourceUpdatedAt = null;
+    try {
+      const [latest] = await executeDatabricksQuery({
+        scope: 'otd', tableName: OTD_TABLE_NAME,
+        query: `DESCRIBE HISTORY ${OTD_TABLE_SQL} LIMIT 1`
+      });
+      if (/^\d+$/.test(String(latest?.version))) {
+        revision = ` VERSION AS OF ${latest.version}`;
+        sourceUpdatedAt = latest.timestamp;
+      }
+    } catch (error) {
+      logDebug('otd', 'OTD table history unavailable.', { message: error.message });
+    }
     const result = await executeDatabricksQuery({
       scope: 'otd',
       tableName: OTD_TABLE_NAME,
@@ -86,7 +100,7 @@ export async function readOtdData() {
         \`NOV\`,
         \`DEC\`,
         \`Year\`
-      FROM ${OTD_TABLE_SQL}
+      FROM ${OTD_TABLE_SQL}${revision}
       ORDER BY \`Year\` ASC, \`Project ID\` ASC, \`Timeline\` ASC;
 
     `
@@ -101,6 +115,7 @@ export async function readOtdData() {
 
     return {
       source: 'databricks',
+      sourceUpdatedAt,
       tableName: OTD_TABLE_NAME,
       rowCount: rows.length,
       rows

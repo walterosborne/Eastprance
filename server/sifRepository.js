@@ -281,7 +281,7 @@ export async function readSafetyNmfrData() {
 }
 
 // Grouped headcounts are shared by the card and workbook, including division exclusions.
-export function buildNmfrDataset({ events, headcounts, source, tableName }, resolveDivision) {
+export function buildNmfrDataset({ events, headcounts, source, tableName, refreshedAt }, resolveDivision) {
   const months = new Map();
   for (const row of headcounts) {
     const period = Number(row.year) * 100 + Number(row.month);
@@ -312,7 +312,7 @@ export function buildNmfrDataset({ events, headcounts, source, tableName }, reso
       year: Math.floor(period / 100), month: period % 100, division: '', site: '', near_miss_count: 0
     });
   }
-  return { months, payload: { rows, rowCount: rows.length, source, tableName, kpiId: NMFR_KPI_ID,
+  return { months, payload: { rows, rowCount: rows.length, source, tableName, refreshedAt, kpiId: NMFR_KPI_ID,
     orgUnitName: INCIDENT_ORG_UNIT_NAME } };
 }
 
@@ -325,6 +325,7 @@ export function getSafetyMetricPayload(safetyMetricsPayload, metricKey) {
 
   return {
     source: safetyMetricsPayload.source,
+    refreshedAt: safetyMetricsPayload.refreshedAt,
     tableName: safetyMetricsPayload.tableName,
     rowCount: metricPayload.rowCount,
     kpiId: metricPayload.kpiId,

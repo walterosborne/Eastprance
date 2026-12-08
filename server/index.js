@@ -327,6 +327,11 @@ async function sendDatasetResponse(request, response, scope, loadDataset, failur
       duration: formatDuration(stopTimer())
     });
 
+    if (scope.startsWith('controllable-costs')) {
+      const fiscalMonthEnds = (process.env.QMI_FISCAL_MONTH_ENDS || '').split(',')
+        .map(value => value.trim()).filter(Boolean);
+      return response.json({ ...groupedPayload, fiscalMonthEnds });
+    }
     response.json(groupedPayload);
   } catch (error) {
     logError(scope, `Request #${request.requestId ?? 'n/a'} failed.`, error, {

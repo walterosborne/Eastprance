@@ -39,7 +39,6 @@ export function cardFreshness(kind, state, now = new Date()) {
   let next = 'the day after fiscal month-end';
   const today = easternDay.format(now);
   if (kind === 'cost') {
-    // Optional year-specific fiscal dates until the calendar table is available.
     const candidates = (state.fiscalMonthEnds || []).flatMap(value => {
       if (!/^\d{4}-\d\d-\d\d$/.test(value)) return [];
       const end = new Date(value + 'T00:00:00Z');

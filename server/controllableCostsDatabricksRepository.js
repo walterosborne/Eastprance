@@ -939,6 +939,35 @@ function buildMappedPayload({
   };
 }
 
+async function readFiscalMonthEnds() {
+  const tableName = 'common.core.enterprise_calendar';
+  try {
+    const { rows } = await executeDatabricksCostQuery({
+      scope: 'cost-fiscal-calendar',
+      tableName,
+      query: `
+        WITH periods AS (
+          SELECT fiscal_year_period, MIN(date_sql) AS first_day, MAX(date_sql) AS last_day
+          FROM common.core.enterprise_calendar
+          WHERE date_sql >= date_sub(current_date(), 60) AND fiscal_year_period IS NOT NULL
+          GROUP BY fiscal_year_period
+        ), boundaries AS (
+          SELECT last_day, LEAD(first_day) OVER (ORDER BY first_day) AS next_start
+          FROM periods
+        )
+        SELECT CAST(last_day AS STRING) AS month_end
+        FROM boundaries
+        WHERE next_start = date_add(last_day, 1)
+        ORDER BY last_day
+        LIMIT 18`
+    });
+    return rows.map(row => row.month_end);
+  } catch (error) {
+    logError('cost-fiscal-calendar', 'Unable to read fiscal month ends.', error, { tableName });
+    return [];
+  }
+}
+
 async function readDatabricksCostDataset({
   scope,
   tableName,
@@ -957,10 +986,11 @@ async function readDatabricksCostDataset({
   });
 
   try {
-    const [ledger, dimensions, controllability] = await Promise.all([
+    const [ledger, dimensions, controllability, fiscalMonthEnds] = await Promise.all([
       readSourceRows({ scope, tableName, query }),
       readDbmDimensionLookups(),
-      reportOnly ? null : readControllabilityLookups()
+      reportOnly ? null : readControllabilityLookups(),
+      reportOnly ? [] : readFiscalMonthEnds()
     ]);
     const payload = buildMappedPayload({
       sourceRows: ledger.rows,
@@ -975,6 +1005,7 @@ async function readDatabricksCostDataset({
     });
 
     payload.sourceUpdatedAt = ledger.sourceUpdatedAt;
+    payload.fiscalMonthEnds = fiscalMonthEnds;
 
     logDebug(scope, `Databricks ${sourceKind} controllable costs load completed.`, {
       tableName: payload.tableName,

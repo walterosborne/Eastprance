@@ -238,13 +238,17 @@ async function readRequirementsRows(card, keepSource = false) {
 
 app.get('/requirements-test', async (req, res) => {
   try {
-    const { findRequirementsCard, renderRequirementsPage, buildRequirementsWorkbook, buildMissingDataWorkbook } =
+    const { findRequirementsCard, renderRequirementsPage, buildRequirementsWorkbook, buildCardMappingWorkbook, buildMissingDataWorkbook } =
       await import('./diagnostics/requirementsReport.js');
     if (req.query.report === 'missing-data') {
       const workbook = await buildMissingDataWorkbook(
         card => readRequirementsRows(card, true), row => row[reportSource]
       );
       return res.attachment('qmi-missing-data.xlsx').send(workbook);
+    }
+    if (req.query.report === 'card-mapping') {
+      const workbook = await buildCardMappingWorkbook(readRequirementsRows);
+      return res.attachment('qmi-card-mapping.xlsx').send(workbook);
     }
     if (req.query.card === undefined) return res.type('html').send(renderRequirementsPage());
     const card = findRequirementsCard(req.query.card);

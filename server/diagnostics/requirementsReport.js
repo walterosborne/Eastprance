@@ -2,20 +2,20 @@ import XLSX from 'xlsx-js-style';
 import { isScorecardSourceRow, normalizeDivisionValue, OTD_MONTH_COLUMNS } from '../../shared/scorecardMonths.mjs';
 
 const cards = [
-  { id: 'cost', title: 'Controllable Costs', metric: 'controllableCostsDatabricksNew', scope: 'controllable-costs-databricks-new',
+  { id: 'cost', tab: 'Cost', color: '4472C4', title: 'Controllable Costs', metric: 'controllableCostsDatabricksNew', scope: 'controllable-costs-databricks-new',
     measure: 'Net cost ($)', amount: row => Number(row.cost) },
-  { id: 'labor', title: 'Labor Utilization', metric: 'laborNew', scope: 'labor-new',
+  { id: 'labor', tab: 'Labor', color: '548235', title: 'Labor Utilization', metric: 'laborNew', scope: 'labor-new',
     measure: 'Labor hours', amount: row => Number(row.entered_hours) },
-  { id: 'escapes', title: 'Customer Escapes', metric: 'customerEscapes', scope: 'customer-escapes',
+  { id: 'escapes', tab: 'Escapes', color: 'C55A11', title: 'Customer Escapes', metric: 'customerEscapes', scope: 'customer-escapes',
     measure: 'Escapes', amount: row => Number(row.software_escapes) + Number(row.hardware_escapes) + Number(row.documentation_escapes) },
-  { id: 'otd', title: 'On Time Delivery', metric: 'otd', scope: 'otd',
+  { id: 'otd', tab: 'OTD', color: '008080', title: 'On Time Delivery', metric: 'otd', scope: 'otd',
     measure: 'Contract commitments', amount: row => row.measure_type === 'Contract Commitment'
       ? OTD_MONTH_COLUMNS.reduce((sum, { key }) => sum + Number(row[key] ?? 0), 0) : 0 },
-  { id: 'nmfr', title: 'Near Miss Frequency Rate', metric: 'nmfr', scope: 'nmfr', safetyCache: 'safety-nmfr',
+  { id: 'nmfr', tab: 'NMFR', color: '8064A2', title: 'Near Miss Frequency Rate', metric: 'nmfr', scope: 'nmfr', safetyCache: 'safety-nmfr',
     measure: 'Near misses', amount: row => Number(row.near_miss_count) },
-  { id: 'potential-sif', title: 'Potential SIF', metric: 'potentialSif', scope: 'potential-sif', safetyCache: 'safety-incidents',
+  { id: 'potential-sif', tab: 'P-SIF', color: 'BF9000', title: 'Potential SIF', metric: 'potentialSif', scope: 'potential-sif', safetyCache: 'safety-incidents',
     measure: 'Potential SIF incidents', amount: row => Number(row.event_count) },
-  { id: 'sif', title: 'SIF', metric: 'sif', scope: 'sif', safetyCache: 'safety-incidents',
+  { id: 'sif', tab: 'SIF', color: 'A4262C', title: 'SIF', metric: 'sif', scope: 'sif', safetyCache: 'safety-incidents',
     measure: 'SIF incidents', amount: row => Number(row.event_count) }
 ];
 
@@ -29,13 +29,13 @@ export function renderRequirementsPage() {
     table{border-collapse:collapse}th,td{padding:.65rem .9rem;text-align:left;border-bottom:1px solid #ccd2d7}
     a{display:inline-block;background:#164d75;color:white;padding:.45rem .8rem;border-radius:.3rem}p{max-width:80ch}</style>
     <main><h1>QMI 1.0 requirements test</h1>
-    <p>Each workbook covers all available card rows after scorecard exclusions, across all months.
+    <p>The mapping workbook covers all available card rows after scorecard exclusions, across all months.
     Each sheet shows the percentage of those rows and the percentage of the listed measure assigned to each group.
     Unmapped includes missing divisions and rows without a matching business unit or facility group.</p>
     <p>Percentages are blank when the total is zero. Net cost includes credits, so a group's share can be negative.</p>
-    <table><thead><tr><th>Card</th><th>Measure</th><th>Workbook</th></tr></thead><tbody>
-    ${cards.map(card => `<tr><th scope="row">${card.title}</th><td>${card.measure}</td>
-      <td><a href="?card=${card.id}" aria-label="Download ${card.title} workbook">Download Excel</a></td></tr>`).join('')}
+    <a href="?report=card-mapping">Download card mapping workbook</a>
+    <table><thead><tr><th>Card</th><th>Measure</th><th>Tab prefix</th></tr></thead><tbody>
+    ${cards.map(card => `<tr><th scope="row">${card.title}</th><td>${card.measure}</td><td>${card.tab}</td></tr>`).join('')}
     </tbody></table><h2>Missing data report</h2>
     <p>CWI labor rows in Other, labor rows without a resolved roster facility, and cost and customer escape rows without a facility group.</p>
     <a href="?report=missing-data">Download missing data workbook</a></main></html>`;
@@ -59,7 +59,7 @@ function percentage(value, total) {
   return total ? { t: 'n', v: value / total, z: '0.00%' } : null;
 }
 
-export function buildRequirementsWorkbook(card, rows) {
+function appendMappingSheets(book, card, rows, combined = false) {
   const divisions = new Map();
   const units = new Map();
   const facilities = new Map();
@@ -79,7 +79,7 @@ export function buildRequirementsWorkbook(card, rows) {
   const sheets = [['Divisions', 'Division', divisions]];
   if (!card.safetyCache) sheets.push(['Business Units', 'Business unit', units]);
   sheets.push(['Facilities', 'Facility', facilities]);
-  const book = XLSX.utils.book_new();
+  const suffixes = { Divisions: 'Div', 'Business Units': 'BU', Facilities: 'Facility' };
   for (const [name, dimension, groups] of sheets) {
     const unmapped = groups.get('unmapped') ?? { label: 'Unmapped', count: 0, amount: 0 };
     groups.delete('unmapped');
@@ -91,8 +91,39 @@ export function buildRequirementsWorkbook(card, rows) {
     const sheet = XLSX.utils.aoa_to_sheet(data);
     sheet['!cols'] = [42, 15, 22, 24, 22].map(wch => ({ wch }));
     sheet['!autofilter'] = { ref: `A1:E${data.length - 1}` };
-    XLSX.utils.book_append_sheet(book, sheet, name);
+    XLSX.utils.book_append_sheet(book, sheet, combined ? `${card.tab} ${suffixes[name]}` : name);
   }
+}
+
+export async function buildCardMappingWorkbook(readRows) {
+  const book = XLSX.utils.book_new();
+  const colors = [];
+  for (const card of cards) {
+    const start = book.SheetNames.length;
+    appendMappingSheets(book, card, await readRows(card), true);
+    for (let i = start; i < book.SheetNames.length; i++) colors.push(card.color);
+  }
+
+  // xlsx-js-style does not serialize worksheet tab colors. Set the OOXML
+  // worksheet properties in the generated package before final compression.
+  const archive = XLSX.CFB.read(XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }), { type: 'buffer' });
+  colors.forEach((color, index) => {
+    const part = XLSX.CFB.find(archive, `/xl/worksheets/sheet${index + 1}.xml`);
+    const xml = Buffer.from(part.content).toString('utf8');
+    const tab = `<tabColor rgb="FF${color}"/>`;
+    const colored = /<sheetPr\b/.test(xml)
+      ? xml.replace(/<sheetPr\b([^>]*?)(\/?)>/, (_, attrs, closed) =>
+        `<sheetPr${attrs}>${tab}${closed ? '</sheetPr>' : ''}`)
+      : xml.replace(/<worksheet\b[^>]*>/, opening => `${opening}<sheetPr>${tab}</sheetPr>`);
+    part.content = Buffer.from(colored);
+    part.size = part.content.length;
+  });
+  return XLSX.CFB.write(archive, { type: 'buffer', fileType: 'zip', compression: true });
+}
+
+export function buildRequirementsWorkbook(card, rows) {
+  const book = XLSX.utils.book_new();
+  appendMappingSheets(book, card, rows);
   return XLSX.write(book, { type: 'buffer', bookType: 'xlsx', compression: true });
 }
 

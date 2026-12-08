@@ -19,6 +19,10 @@ const cards = [
     measure: 'SIF incidents', amount: row => Number(row.event_count) }
 ];
 
+function otdSiteLabel(site) {
+  return String(site ?? '').trim() || 'Unmapped';
+}
+
 export function findRequirementsCard(id) {
   return cards.find(card => card.id === id);
 }
@@ -31,7 +35,8 @@ export function renderRequirementsPage() {
     <main><h1>QMI 1.0 requirements test</h1>
     <p>The mapping workbook covers all available card rows after scorecard exclusions, across all months.
     Each sheet shows the percentage of those rows and the percentage of the listed measure assigned to each group.
-    Unmapped includes missing divisions and rows without a matching business unit or facility group.</p>
+    For OTD, the facility is the site shown on the card. A blank site counts as unmapped.
+    Other cards use the facility grouping lookup.</p>
     <p>Percentages are blank when the total is zero. Net cost includes credits, so a group's share can be negative.</p>
     <a href="?report=card-mapping">Download card mapping workbook</a>
     <table><thead><tr><th>Card</th><th>Measure</th><th>Tab prefix</th></tr></thead><tbody>
@@ -46,8 +51,8 @@ function groupName(value) {
   return !label || /^(?:unknown(?: city)?|unmapped(?:\s*\(.*\))?|n\/a)$/i.test(label) ? 'Unmapped' : label;
 }
 
-function addGroup(groups, value, amount) {
-  const label = groupName(value);
+function addGroup(groups, value, amount, normalize = groupName) {
+  const label = normalize(value);
   const key = label.toLowerCase();
   const group = groups.get(key) ?? { label, count: 0, amount: 0 };
   group.count += 1;
@@ -73,7 +78,12 @@ function appendMappingSheets(book, card, rows, combined = false) {
     total += amount;
     addGroup(divisions, normalizeDivisionValue(row.division), amount);
     if (!card.safetyCache) addGroup(units, normalizeDivisionValue(row.__business_unit_group), amount);
-    addGroup(facilities, row.__facility_group, amount);
+    if (card.id === 'otd') {
+      // Facility grouping already replaced matching site names in the dashboard rows.
+      addGroup(facilities, row.site, amount, otdSiteLabel);
+    } else {
+      addGroup(facilities, row.__facility_group, amount);
+    }
   }
 
   const sheets = [['Divisions', 'Division', divisions]];

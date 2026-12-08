@@ -86,7 +86,6 @@ import { SITE_BRANDING } from './siteBranding';
 import DatabricksRawComparisonCard from './DatabricksRawComparisonCard';
 import {
   BusinessUnitHierarchyFilter,
-  FacilityHierarchyFilter,
   FlatCheckboxFilter
 } from './HierarchyFilters';
 import {
@@ -1327,9 +1326,13 @@ function getGlobalFilterOptions(rowsByMetric, dimensionKey) {
       }
 
       const rawValue = normalizeDimensionValue(dimensionKey, row?.[fieldName]);
-      const normalizedValue = dimensionKey === 'facility' && isUnmappedCostCenterFacility(rawValue)
-        ? 'Unmapped'
-        : rawValue;
+      let normalizedValue = rawValue;
+      if (dimensionKey === 'facility') {
+        normalizedValue = row.__facility_group || '';
+        if (isUnmappedCostCenterFacility(rawValue) || rawValue.toLowerCase() === 'unmapped') {
+          normalizedValue = 'Unmapped';
+        }
+      }
 
       if (normalizedValue) {
         values.add(normalizedValue);
@@ -1407,21 +1410,23 @@ function getBusinessUnitHierarchy(rowsByMetric) {
     .sort((left, right) => left.division.localeCompare(right.division));
 }
 
-function normalizeGlobalFilters(value, optionsByDimension = null) {
+function normalizeGlobalFilters(value, optionsByDimension = null, facilityTitles = null) {
   return Object.fromEntries(
     GLOBAL_FILTER_DIMENSIONS.map(({ key }) => {
       const selectedValues = Array.from(new Set(
         coerceFilterValues(value?.[key])
           .map((selectedValue) => {
             const normalizedValue = normalizeDimensionValue(key, selectedValue);
-            const facilityLabel = key === 'facility'
-              ? parseFacilityFilterToken(normalizedValue).label
-              : '';
-            return key === 'facility'
-              && (facilityLabel.trim().toLowerCase() === 'unmapped'
-                || isUnmappedCostCenterFacility(facilityLabel))
-              ? makeFacilityGroupToken('Unmapped')
-              : normalizedValue;
+            if (key !== 'facility') return normalizedValue;
+            const { type, label } = parseFacilityFilterToken(normalizedValue);
+            const lookupKey = label.trim().toLowerCase();
+            if (lookupKey === 'unmapped' || isUnmappedCostCenterFacility(label)) {
+              return makeFacilityGroupToken('Unmapped');
+            }
+            if (type === 'group' || !facilityTitles) return normalizedValue;
+            if (type === 'legacy' && facilityTitles.groups.has(lookupKey)) return makeFacilityGroupToken(label);
+            const title = facilityTitles.originals.get(lookupKey);
+            return title ? makeFacilityGroupToken(title) : normalizedValue;
           })
           .filter((selectedValue) => selectedValue && !(key === 'division' && isExcludedDivision(selectedValue)))
       ));
@@ -4884,7 +4889,6 @@ function GlobalFilterField({
   options,
   value,
   onChange,
-  observedFacilities,
   businessUnitHierarchy = []
 }) {
   if (dimension.key === 'division') {
@@ -4914,13 +4918,16 @@ function GlobalFilterField({
         <label className="global-filter-field-label" htmlFor={`global-filter-${dimension.key}`}>
           {dimension.label}
         </label>
-        <FacilityHierarchyFilter
-          observedFacilities={observedFacilities}
-          inputId={`global-filter-${dimension.key}`}
+        <FlatCheckboxFilter
+          inputId="global-filter-facility"
           options={options}
-          value={value}
+          value={value.map(token => parseFacilityFilterToken(token).label)}
           allLabel={dimension.allLabel}
-          onChange={onChange}
+          ariaLabel="Filter dashboard by Facility"
+          menuAriaLabel="Facility groups"
+          searchPlaceholder="Search facility groups"
+          searchAriaLabel="Search facility groups"
+          onChange={titles => onChange(titles.map(makeFacilityGroupToken))}
         />
       </div>
     );
@@ -6308,8 +6315,24 @@ export default function App() {
     Object.entries(dashboardRowsByMetric).filter(([metric]) => ENABLED_CHART_KEYS.includes(metric))
       .map(([metric, rows]) => [metric, getSelectableRows(rows, metric, selectedDateRange)])
   ), [dashboardRowsByMetric, selectedDateRange]);
+  const facilityTitles = useMemo(() => {
+    const originals = new Map();
+    const groups = new Set();
+    for (const rows of Object.values(dashboardRowsByMetric)) {
+      for (const row of rows) {
+        if (!row.__facility_group) continue;
+        groups.add(row.__facility_group.toLowerCase());
+        if (row.__facility_original) originals.set(row.__facility_original.trim().toLowerCase(), row.__facility_group);
+      }
+    }
+    return { originals, groups };
+  }, [dashboardRowsByMetric]);
+  const activeGlobalFilters = useMemo(
+    () => normalizeGlobalFilters(globalFilters, null, facilityTitles),
+    [globalFilters, facilityTitles]
+  );
   const candidatesByDimension = useMemo(() => {
-    const filters = normalizeGlobalFilters(globalFilters);
+    const filters = activeGlobalFilters;
     return Object.fromEntries(GLOBAL_FILTER_DIMENSIONS.map(({ key }) => {
       const others = { ...filters, [key]: [] };
       const scoped = Object.values(others).some(values => values.length)
@@ -6318,23 +6341,12 @@ export default function App() {
         : selectableRows;
       return [key, scoped];
     }));
-  }, [selectableRows, globalFilters]);
+  }, [selectableRows, activeGlobalFilters]);
   const globalFilterOptions = useMemo(() => Object.fromEntries(
     GLOBAL_FILTER_DIMENSIONS.map(({ key }) => [key, getGlobalFilterOptions(candidatesByDimension[key], key)])
   ), [candidatesByDimension]);
   const businessUnitHierarchy = useMemo(() => getBusinessUnitHierarchy(candidatesByDimension.businessUnit), [candidatesByDimension]);
-  const observedFacilities = useMemo(() => {
-    const names = new Set();
-    for (const [metric, rows] of Object.entries(candidatesByDimension.facility)) {
-      const field = GLOBAL_FILTER_FIELD_MAP[metric]?.facility;
-      for (const row of rows) names.add(String(row.__facility_original || row[field] || '').trim().toLowerCase());
-    }
-    return names;
-  }, [candidatesByDimension]);
-  const activeGlobalFilters = useMemo(
-    () => normalizeGlobalFilters(globalFilters),
-    [globalFilters]
-  );
+
   const activeGlobalFilterCount = Object.values(activeGlobalFilters).reduce(
     (count, selectedValues) => count + selectedValues.length,
     0
@@ -8976,7 +8988,6 @@ export default function App() {
                           key={dimension.key}
                           dimension={dimension}
                           options={globalFilterOptions[dimension.key]}
-                          observedFacilities={observedFacilities}
                           businessUnitHierarchy={businessUnitHierarchy}
                           value={activeGlobalFilters[dimension.key]}
                           onChange={(nextValues) => {

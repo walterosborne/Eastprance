@@ -169,7 +169,7 @@ async function loadBuGroupings() {
   }
 }
 
-async function getBuGroupings() {
+export async function getBuGroupings() {
   const cacheIsFresh = cachedBuGroupings
     && Date.now() - cachedBuGroupings.loadedAt < BU_GROUPINGS_CACHE_TTL_MS;
 
@@ -206,7 +206,7 @@ export async function readBuGroupingTitles() {
   };
 }
 
-export async function applyBuGroupingsToPayload(payload, scope) {
+export async function applyBuGroupingsToPayload(payload, scope, rules) {
   const businessUnitFields = BU_FIELDS_BY_SCOPE[scope] ?? [];
 
   if (!payload || !Array.isArray(payload.rows) || businessUnitFields.length === 0) {
@@ -215,7 +215,7 @@ export async function applyBuGroupingsToPayload(payload, scope) {
 
   let lookup, excludedGroups, excludedOriginals;
   try {
-    ({ lookup, excludedGroups, excludedOriginals } = await getBuGroupings());
+    ({ lookup, excludedGroups, excludedOriginals } = rules ?? await getBuGroupings());
   } catch (error) {
     logError('bu-groupings', 'BU groupings unavailable; retaining source BU labels.', error, { scope });
     return { ...payload, businessUnitGroupingWarning: 'BU groupings unavailable.' };

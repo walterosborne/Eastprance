@@ -146,7 +146,7 @@ async function loadFacilityGroupings() {
   }
 }
 
-async function getFacilityGroupings() {
+export async function getFacilityGroupings() {
   const cacheIsFresh = cachedFacilityGroupings
     && Date.now() - cachedFacilityGroupings.loadedAt < FACILITY_GROUPINGS_CACHE_TTL_MS;
 
@@ -182,14 +182,14 @@ export async function readFacilityGroupingHierarchy() {
   };
 }
 
-export async function applyFacilityGroupingsToPayload(payload, scope) {
+export async function applyFacilityGroupingsToPayload(payload, scope, rules) {
   const facilityFields = FACILITY_FIELDS_BY_SCOPE[scope] ?? [];
 
   if (!payload || !Array.isArray(payload.rows) || facilityFields.length === 0) {
     return payload;
   }
 
-  const { lookup, excluded } = await getFacilityGroupings();
+  const { lookup, excluded } = rules ?? await getFacilityGroupings();
   let mappedValueCount = 0;
   const unmatchedFacilities = new Set();
 

@@ -52,6 +52,7 @@ import { readLaborUtilizationData } from './laborUtilizationRepository.js';
 import { readLaborUtilizationHanaData } from './laborUtilizationHanaRepository.js';
 import { startLaborRefreshScheduler } from './laborSnapshotRefresh.js';
 import { getLaborSnapshotSource, readLaborUtilizationNewData } from './laborUtilizationNewRepository.js';
+import { readLaborDashboardResponse, startLaborDashboardCache } from './laborDashboardCache.js';
 import { readOtdData } from './otdRepository.js';
 import { readCustomerEscapesData } from './customerEscapesRepository.js';
 import {
@@ -816,14 +817,13 @@ if (LEGACY_LABOR_DATASET_ENABLED) {
   });
 }
 
-app.get('/api/labor-utilization-new', async (request, response) => {
-  await sendDatasetResponse(
-    request,
-    response,
-    'labor-new',
-    readLaborUtilizationNewData,
-    'Unable to read the new labor utilization dataset.'
-  );
+app.get('/api/labor-utilization-new', async (_request, response) => {
+  try {
+    response.type('application/json').send(await readLaborDashboardResponse());
+  } catch (error) {
+    logError('labor-new', 'Unable to prepare the labor dashboard response.', error);
+    response.status(500).json({ message: 'Unable to read the new labor utilization dataset.', error: error.message });
+  }
 });
 
 if (LABOR_DATABRICKS_DATASET_ENABLED) {
@@ -915,12 +915,14 @@ logDebugJson('entra-debug', 'Identity diagnostics enabled.', {
   expectedProxyArchitecture: 'OAuth2 Proxy sidecar -> 127.0.0.1:8080'
 });
 
+const stopLaborDashboardCache = startLaborDashboardCache();
 const stopLaborRefresh = startLaborRefreshScheduler();
 startSqlDatasetCacheScheduler();
 void warmAllSqlDatasetCaches('server startup warm');
 
 async function shutdown() {
   try {
+    stopLaborDashboardCache();
     stopLaborRefresh();
     stopSqlDatasetCacheScheduler();
     await closeDatabaseConnection();

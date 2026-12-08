@@ -61,11 +61,11 @@ export function groupedDivision(value, lookup) {
   return lookup.get(key(value)) ?? value;
 }
 
-export async function applyDivisionGroupingsToPayload(payload) {
+export async function applyDivisionGroupingsToPayload(payload, groupingRules) {
   if (!Array.isArray(payload?.rows) || !payload.rows.some(row => row.division)) return payload;
   let rules;
   try {
-    rules = await getDivisionGroupingRules();
+    rules = groupingRules ?? await getDivisionGroupingRules();
   } catch (error) {
     logError('division-groupings', 'Unable to group divisions. Returning source labels.', error);
     return { ...payload, divisionGroupingWarning: 'Division groupings unavailable.' };

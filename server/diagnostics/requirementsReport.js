@@ -20,7 +20,7 @@ const cards = [
 ];
 
 function otdSiteLabel(site) {
-  return String(site ?? '').trim() || 'Unmapped';
+  return String(site ?? '').trim();
 }
 
 export function findRequirementsCard(id) {
@@ -35,7 +35,7 @@ export function renderRequirementsPage() {
     <main><h1>QMI 1.0 requirements test</h1>
     <p>The mapping workbook covers all available card rows after scorecard exclusions, across all months.
     Each sheet shows the percentage of those rows and the percentage of the listed measure assigned to each group.
-    For OTD, the facility is the site shown on the card. A blank site counts as unmapped.
+    For OTD, an empty or Unmapped group falls back to the source site. The blank facility row counts empty source sites. Columns G–M show the source rows behind the totals.
     Other cards use the facility grouping lookup.</p>
     <p>Percentages are blank when the total is zero. Net cost includes credits, so a group's share can be negative.</p>
     <a href="?report=card-mapping">Download card mapping workbook</a>
@@ -68,6 +68,7 @@ function appendMappingSheets(book, card, rows, combined = false) {
   const divisions = new Map();
   const units = new Map();
   const facilities = new Map();
+  const siteDetail = [];
   let count = 0;
   let total = 0;
   for (const row of rows) {
@@ -79,8 +80,11 @@ function appendMappingSheets(book, card, rows, combined = false) {
     addGroup(divisions, normalizeDivisionValue(row.division), amount);
     if (!card.safetyCache) addGroup(units, normalizeDivisionValue(row.__business_unit_group), amount);
     if (card.id === 'otd') {
-      // Facility grouping already replaced matching site names in the dashboard rows.
-      addGroup(facilities, row.site, amount, otdSiteLabel);
+      const original = otdSiteLabel(row.sourceSite);
+      const grouped = otdSiteLabel(row.site);
+      const facility = original && grouped && grouped.toLowerCase() !== 'unmapped' ? grouped : original;
+      addGroup(facilities, facility, amount, otdSiteLabel);
+      siteDetail.push([row.year, row.project_id, row.measure_type, row.sourceSite, row.site, facility, amount]);
     } else {
       addGroup(facilities, row.__facility_group, amount);
     }
@@ -91,8 +95,10 @@ function appendMappingSheets(book, card, rows, combined = false) {
   sheets.push(['Facilities', 'Facility', facilities]);
   const suffixes = { Divisions: 'Div', 'Business Units': 'BU', Facilities: 'Facility' };
   for (const [name, dimension, groups] of sheets) {
-    const unmapped = groups.get('unmapped') ?? { label: 'Unmapped', count: 0, amount: 0 };
-    groups.delete('unmapped');
+    const isOtdFacility = card.id === 'otd' && dimension === 'Facility';
+    const missingKey = isOtdFacility ? '' : 'unmapped';
+    const unmapped = groups.get(missingKey) ?? { label: isOtdFacility ? '' : 'Unmapped', count: 0, amount: 0 };
+    groups.delete(missingKey);
     const sorted = [...groups.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
     const data = [[dimension, 'Card rows', 'Share of card rows', card.measure, 'Share of measure']];
     for (const group of [...sorted, unmapped, { label: 'Total', count, amount: total }]) {
@@ -100,6 +106,13 @@ function appendMappingSheets(book, card, rows, combined = false) {
     }
     const sheet = XLSX.utils.aoa_to_sheet(data);
     sheet['!cols'] = [42, 15, 22, 24, 22].map(wch => ({ wch }));
+    if (isOtdFacility) {
+      XLSX.utils.sheet_add_aoa(sheet, [
+        ['Year', 'Project ID', 'Timeline', 'Databricks Site', 'Dashboard site', 'Facility counted', 'Contract commitments'],
+        ...siteDetail
+      ], { origin: 'G1' });
+      sheet['!cols'].push(...[3, 10, 20, 24, 34, 34, 34, 24].map(wch => ({ wch })));
+    }
     sheet['!autofilter'] = { ref: `A1:E${data.length - 1}` };
     XLSX.utils.book_append_sheet(book, sheet, combined ? `${card.tab} ${suffixes[name]}` : name);
   }

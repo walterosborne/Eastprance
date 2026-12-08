@@ -39,12 +39,13 @@ function normalizeYear(value, fallbackYear = null) {
 }
 
 function normalizeOtdRow(row, fallbackYear = null) {
+  if (!Object.hasOwn(row, 'source_site')) throw new Error('OTD query result is missing the source_site column.');
   const normalizedRow = {
     program: row.Program ?? '',
     division: row.Division ?? '',
     business_unit: row['Business Unit'] ?? '',
     project_id: row['Project ID'] ?? '',
-    site: row.Site ?? '',
+    site: row.source_site ?? '',
     type: row.Type ?? '',
     measure_type: normalizeMeasureType(row.Timeline ?? row['2026'] ?? ''),
     year: normalizeYear(row.Year, fallbackYear)
@@ -85,7 +86,7 @@ export async function readOtdData() {
         \`Division\`,
         \`Business Unit\`,
         \`Project ID\`,
-        \`Site\`,
+        \`Site\` AS source_site,
         \`Type\`,
         \`JAN\`,
         \`FEB\`,

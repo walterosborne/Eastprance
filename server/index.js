@@ -224,7 +224,8 @@ async function readRequirementsRows(card, keepSource = false) {
     payload = await getCachedSqlDataset(card.scope);
   }
   // Keep each input row linked through mapping and exclusion, including duplicate records.
-  const rows = keepSource ? payload.rows.map(row => ({
+  const rows = card.id === 'otd' ? payload.rows.map(row => ({ ...row, sourceSite: row.site }))
+    : keepSource ? payload.rows.map(row => ({
     ...row,
     [reportSource]: card.scope === 'labor-new' ? getLaborSnapshotSource(row) : row.reportSource
   })) : payload.rows;

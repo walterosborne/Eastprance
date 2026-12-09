@@ -6302,6 +6302,22 @@ export default function App() {
     controllableCostsDatabricksRawState.rows, controllableCostsDatabricksNewState.rows, sifState.rows, potentialSifState.rows,
     nmfrState.rows, otdState.rows, customerEscapesState.rows, laborNewState.rows, laborDatabricksState.rows,
     laborHanaState.rows]);
+  useEffect(() => {
+    let active = true;
+    fetchJson('facility-groupings', '/api/facility-groupings')
+      .then(({ groups }) => {
+        if (!active) return;
+        const titles = groups.map(({ group }) => group);
+        console.group(`[QMI] Facility group titles (${titles.length})`);
+        console.log(titles.join('\n'));
+        console.groupEnd();
+      })
+      .catch(error => {
+        if (active) console.warn('[QMI] Unable to list facility group titles:', error.message);
+      });
+    return () => { active = false; };
+  }, []);
+
   const lastSdsBuLog = useRef(null);
   useEffect(() => {
     const entries = getSdsBusinessUnits(dashboardRowsByMetric);

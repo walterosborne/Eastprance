@@ -43,21 +43,12 @@ def warehouse():
 
 
 def roster_match(rows, operation):
-    import json
-    import os
-    import subprocess
+    from labor_roster import match
 
-    # Pass explicit connection settings; Node does not load dotenv or inherit NODE_OPTIONS.
-    env = {key: os.environ[key] for key in
-           ("PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "HOME") if key in os.environ}
-    for key in ("DATABRICKS_HOST", "DATABRICKS_TOKEN", "DATABRICKS_SQL_WAREHOUSE_ID",
-                "DATABRICKS_LABOR_ROSTER_CATALOG", "DATABRICKS_LABOR_ROSTER_SCHEMA",
-                "DATABRICKS_LABOR_ROSTER_TABLE"):
-        env[key] = required(key)
-    result = subprocess.run(["node", str(HERE / "labor_roster.mjs"), operation],
-                            input=json.dumps(rows, default=str, allow_nan=False),
-                            stdout=subprocess.PIPE, text=True, encoding="utf-8", env=env, check=True)
-    return json.loads(result.stdout)
+    parts = [required("DATABRICKS_LABOR_ROSTER_" + part) for part in ("CATALOG", "SCHEMA", "TABLE")]
+    table = ".".join("`" + part.replace("`", "``") + "`" for part in parts)
+    with warehouse() as db, db.cursor() as cur:
+        return match(rows, operation, cur, table)
 
 
 def sql_records(connection, query):

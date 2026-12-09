@@ -57,7 +57,7 @@ def read_matches(cur, table, ids, period_bounds=None):
 
 
 def match(rows, operation, cur, table):
-    if operation not in {"snapshot", "coverage"}:
+    if operation not in {"snapshot", "division_hours"}:
         raise ValueError("Unknown roster operation")
     if not rows:
         return []
@@ -66,7 +66,7 @@ def match(rows, operation, cur, table):
     monthly = read_matches(cur, table, ids, (min(periods), max(periods)))
     totals = defaultdict(Decimal)
     unresolved = defaultdict(Decimal)
-    coverage = defaultdict(int)
+    division_hours = defaultdict(Decimal)
     for row in rows:
         employee = clean(row["my_id"]).upper()
         year, month = row["year"], row["month"]
@@ -76,8 +76,8 @@ def match(rows, operation, cur, table):
         if not defense:
             continue
         division = division or row.get("division")
-        if operation == "coverage":
-            coverage[year, month, division or ""] += row["row_count"]
+        if operation == "division_hours":
+            division_hours[year, month, division or ""] += Decimal(str(row["entered_hours"]))
             continue
         base = (year, month, division, bu or row.get("business_unit"), row["cost_center"], row["labor_category"])
         hours = Decimal(str(row["entered_hours"]))
@@ -85,8 +85,8 @@ def match(rows, operation, cur, table):
             unresolved[employee, base] += hours
         else:
             totals[base + (place or ("", ""))] += hours
-    if operation == "coverage":
-        return [dict(year=y, month=m, division=d, row_count=n) for (y,m,d), n in coverage.items()]
+    if operation == "division_hours":
+        return [dict(year=y, month=m, division=d, entered_hours=hours) for (y,m,d), hours in division_hours.items()]
     history = read_matches(cur, table, {employee for employee, _ in unresolved})
     latest = {}
     for (employee, _, _), (_, _, _, place, day) in history.items():

@@ -36,7 +36,7 @@ export function renderRequirementsPage() {
     <p>The mapping workbook covers all available card rows after scorecard exclusions, across all months.
     Each sheet shows the percentage of those rows and the percentage of the listed measure assigned to each group.
     For OTD, an empty or Unmapped group falls back to the source site. The blank facility row counts empty source sites. Columns G–M show the source rows behind the totals.
-    Other cards use the facility grouping lookup.</p>
+    Labor uses the facility label displayed on the card. Other cards use the facility grouping lookup.</p>
     <p>Percentages are blank when the total is zero. Net cost includes credits, so a group's share can be negative.</p>
     <a href="?report=card-mapping">Download card mapping workbook</a>
     <table><thead><tr><th>Card</th><th>Measure</th><th>Tab prefix</th></tr></thead><tbody>
@@ -85,6 +85,8 @@ function appendMappingSheets(book, card, rows, combined = false) {
       const facility = original && grouped && grouped.toLowerCase() !== 'unmapped' ? grouped : original;
       addGroup(facilities, facility, amount, otdSiteLabel);
       siteDetail.push([row.year, row.project_id, row.measure_type, row.sourceSite, row.site, facility, amount]);
+    } else if (card.id === 'labor') {
+      addGroup(facilities, row.facility, amount, value => value || 'Unmapped');
     } else {
       addGroup(facilities, row.__facility_group, amount);
     }

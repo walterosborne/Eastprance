@@ -1,8 +1,20 @@
-SELECT *
-FROM (
-  SELECT * FROM integrated_operations_dev.analytics.templabor1124_2025 WHERE year = 2025
+USE SCHEMA integrated_operations_dev.analytics;
+
+WITH labor AS (
+  SELECT * FROM templabor1124_2025 WHERE year = 2025
   UNION ALL
-  SELECT * FROM integrated_operations_dev.analytics.templabor1124 WHERE year >= 2026
-) labor
-WHERE COALESCE(LOWER(TRIM(business_unit)), '') IN ('', 'unmapped', 'other')
-ORDER BY year, month, cost_center;
+  SELECT * FROM templabor1124 WHERE year >= 2026
+),
+known_bu AS (
+  SELECT Name AS label FROM businessunits
+  UNION ALL
+  SELECT g.Original FROM bugroupings g
+  JOIN businessunits b ON b.Id = g.BusinessUnitId
+  WHERE TRIM(b.Name) <> ''
+)
+SELECT l.*
+FROM labor l
+LEFT ANTI JOIN known_bu b
+  ON LOWER(TRIM(REGEXP_REPLACE(l.business_unit, r'\s+', ' ')))
+   = LOWER(TRIM(REGEXP_REPLACE(b.label, r'\s+', ' ')))
+ORDER BY l.business_unit, l.year, l.month;

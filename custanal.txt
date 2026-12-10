@@ -2,20 +2,22 @@ USE CATALOG integrated_operations_dev;
 USE SCHEMA analytics;
 
 WITH labor AS (
-  SELECT * FROM templabor1124_2025 WHERE year = 2025
-  UNION ALL
-  SELECT * FROM templabor1124 WHERE year >= 2026
-),
-known_bu AS (
-  SELECT Name AS label FROM businessunits
-  UNION ALL
-  SELECT g.Original FROM bugroupings g
-  JOIN businessunits b ON b.Id = g.BusinessUnitId
-  WHERE TRIM(b.Name) <> ''
+    SELECT facility, facility_state
+    FROM templabor1124_2025
+    WHERE year = 2025
+
+    UNION ALL
+
+    SELECT facility, facility_state
+    FROM templabor1124
+    WHERE year >= 2026
 )
-SELECT l.business_unit, COUNT(*) AS labor_rows
+SELECT l.facility, l.facility_state, COUNT(*) AS labor_rows
 FROM labor l
-LEFT ANTI JOIN known_bu b
-  ON LOWER(TRIM(REGEXP_REPLACE(l.business_unit, r'\s+', ' ')))
-   = LOWER(TRIM(REGEXP_REPLACE(b.label, r'\s+', ' ')))
-GROUP BY l.business_unit ORDER BY labor_rows DESC
+LEFT ANTI JOIN facilitygroupings g
+    ON LOWER(TRIM(REGEXP_REPLACE(l.facility, r'\s+', ' ')))
+     = LOWER(TRIM(REGEXP_REPLACE(g.Original, r'\s+', ' ')))
+   AND (TRIM(g.`Group`) <> '' OR g.Excluded = TRUE)
+WHERE TRIM(REGEXP_REPLACE(l.facility, r'\s+', ' ')) <> ''
+GROUP BY l.facility, l.facility_state
+ORDER BY labor_rows DESC, l.facility, l.facility_state;

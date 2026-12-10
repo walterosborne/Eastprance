@@ -1328,7 +1328,7 @@ function getGlobalFilterOptions(rowsByMetric, dimensionKey) {
       const rawValue = normalizeDimensionValue(dimensionKey, row?.[fieldName]);
       let normalizedValue = rawValue;
       if (dimensionKey === 'facility') {
-        normalizedValue = row.__facility_group || '';
+        normalizedValue = row.__facility_group || rawValue;
         if (isUnmappedCostCenterFacility(rawValue) || rawValue.toLowerCase() === 'unmapped') {
           normalizedValue = 'Unmapped';
         }

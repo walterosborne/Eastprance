@@ -1,4 +1,5 @@
-USE SCHEMA integrated_operations_dev.analytics;
+USE CATALOG integrated_operations_dev;
+USE SCHEMA analytics;
 
 WITH labor AS (
   SELECT * FROM templabor1124_2025 WHERE year = 2025
@@ -12,9 +13,9 @@ known_bu AS (
   JOIN businessunits b ON b.Id = g.BusinessUnitId
   WHERE TRIM(b.Name) <> ''
 )
-SELECT l.*
+SELECT l.business_unit, COUNT(*) AS labor_rows
 FROM labor l
 LEFT ANTI JOIN known_bu b
   ON LOWER(TRIM(REGEXP_REPLACE(l.business_unit, r'\s+', ' ')))
    = LOWER(TRIM(REGEXP_REPLACE(b.label, r'\s+', ' ')))
-ORDER BY l.business_unit, l.year, l.month;
+GROUP BY l.business_unit ORDER BY labor_rows DESC

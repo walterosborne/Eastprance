@@ -233,7 +233,7 @@ async function readRequirementsRows(card, keepSource = false) {
   const facilities = await applyFacilityGroupingsToPayload({ rows }, card.scope);
   const grouped = await applyBuGroupingsToPayload(facilities, card.scope);
   if (grouped.businessUnitGroupingWarning) throw new Error(grouped.businessUnitGroupingWarning);
-  const divisions = await applyDivisionGroupingsToPayload(grouped);
+  const divisions = await applyDivisionGroupingsToPayload(grouped, undefined, card.scope);
   if (divisions.divisionGroupingWarning) throw new Error(divisions.divisionGroupingWarning);
   return divisions.rows;
 }
@@ -322,7 +322,7 @@ async function sendDatasetResponse(request, response, scope, loadDataset, failur
     const facilityGroupedPayload = await applyFacilityGroupingsToPayload(payload, scope);
     const buGroupedPayload = await applyBuGroupingsToPayload(facilityGroupedPayload, scope);
     if (buGroupedPayload.businessUnitGroupingWarning) throw new Error(buGroupedPayload.businessUnitGroupingWarning);
-    const groupedPayload = await applyDivisionGroupingsToPayload(buGroupedPayload);
+    const groupedPayload = await applyDivisionGroupingsToPayload(buGroupedPayload, undefined, scope);
     if (groupedPayload.divisionGroupingWarning) throw new Error(groupedPayload.divisionGroupingWarning);
 
     logDebug(scope, `Request #${request.requestId ?? 'n/a'} loaded dataset.`, {

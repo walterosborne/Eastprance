@@ -23,7 +23,7 @@ async function prepareResponse() {
   if (cached?.snapshot === snapshot && cached.signature === signature) return cached.body;
   const facilityRows = await applyFacilityGroupingsToPayload(snapshot, 'labor-new', facilities);
   const buRows = await applyBuGroupingsToPayload(facilityRows, 'labor-new', units);
-  const grouped = await applyDivisionGroupingsToPayload(buRows, divisions);
+  const grouped = await applyDivisionGroupingsToPayload(buRows, divisions, 'labor-new');
   const body = Buffer.from(JSON.stringify(grouped));
   cached = { snapshot, signature, body };
   return body;

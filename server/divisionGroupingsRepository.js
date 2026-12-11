@@ -61,7 +61,7 @@ export function groupedDivision(value, lookup) {
   return lookup.get(key(value)) ?? value;
 }
 
-export async function applyDivisionGroupingsToPayload(payload, groupingRules) {
+export async function applyDivisionGroupingsToPayload(payload, groupingRules, scope) {
   if (!Array.isArray(payload?.rows) || !payload.rows.some(row => row.division)) return payload;
   let rules;
   try {
@@ -70,10 +70,20 @@ export async function applyDivisionGroupingsToPayload(payload, groupingRules) {
     logError('division-groupings', 'Unable to group divisions. Returning source labels.', error);
     return { ...payload, divisionGroupingWarning: 'Division groupings unavailable.' };
   }
-  const included = rules.excluded.size
-    ? payload.rows.filter(row => !divisionIsExcluded(row.division, rules)) : payload.rows;
-  return { ...payload, rowCount: included.length, rows: included.map(row => {
-    const division = groupedDivision(row.division, rules.lookup);
-    return division === row.division ? row : { ...row, division, __division_original: row.division };
-  }) };
+  const rows = [];
+  for (const row of payload.rows) {
+    let division = groupedDivision(row.division, rules.lookup);
+    let result = row;
+    if (scope === 'labor-new' && key(division) === 'sector hq'
+      && key(row.__business_unit_original || row.business_unit) === 'ws division staff') {
+      division = 'Weapon Systems';
+      result = { ...row, business_unit: 'WS Division Staff',
+        __business_unit_group: 'WS Division Staff', __business_unit_mapped: true };
+    }
+    if (rules.excluded.size && rules.excluded.has(key(division))) continue;
+    rows.push(division === row.division ? result : {
+      ...result, division, __division_original: row.__division_original ?? row.division
+    });
+  }
+  return { ...payload, rowCount: rows.length, rows };
 }

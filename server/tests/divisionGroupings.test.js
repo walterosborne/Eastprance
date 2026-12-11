@@ -46,3 +46,21 @@ test('excluded divisions drop canonical and alias rows, including safety rows wi
   assert.equal(result.rowCount, 2);
   assert.equal(rows.length, 5);
 });
+
+test('only HQ labor for WS Division Staff moves to Weapon Systems, before division exclusions', async () => {
+  const rules = { lookup: new Map([['hq', 'Sector HQ']]), excluded: new Set() };
+  const rows = [
+    { division: 'HQ', __business_unit_original: 'WS Division Staff', business_unit: 'Sector HQ', entered_hours: 80 },
+    { division: 'HQ', business_unit: 'Operations', entered_hours: 12 },
+    { division: 'Other', business_unit: 'WS Division Staff', entered_hours: 4 }
+  ];
+  const move = () => applyDivisionGroupingsToPayload({ rows }, rules, 'labor-new');
+  const result = await move();
+  assert.deepEqual(result.rows.map(r => [r.division, r.business_unit, r.entered_hours]), [
+    ['Weapon Systems', 'WS Division Staff', 80], ['Sector HQ', 'Operations', 12], ['Other', 'WS Division Staff', 4]
+  ]);
+  assert.equal(result.rows[0].__division_original, 'HQ');
+  assert.equal((await applyDivisionGroupingsToPayload({ rows }, rules, 'otd')).rows[0].division, 'Sector HQ');
+  rules.excluded.add('weapon systems');
+  assert.deepEqual((await move()).rows.map(r => r.entered_hours), [12, 4]);
+});

@@ -31,7 +31,7 @@ async function readCardReport({ key, facilityScope = key, title, format, read },
     const facilities = await applyFacilityGroupingsToPayload(await read(), facilityScope);
     const units = await applyBuGroupingsToPayload(facilities, facilityScope);
     if (units.businessUnitGroupingWarning) throw new Error(units.businessUnitGroupingWarning);
-    const { rows, divisionGroupingWarning } = await applyDivisionGroupingsToPayload(units);
+    const { rows, divisionGroupingWarning } = await applyDivisionGroupingsToPayload(units, undefined, facilityScope);
     if (divisionGroupingWarning) throw new Error(divisionGroupingWarning);
     const scope = rows.filter(row => isScorecardSourceRow(row, key));
     const points = buildCardMonthlyPoints(scope, key, lastCompletedMonth);

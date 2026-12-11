@@ -1328,36 +1328,6 @@ function getGlobalFilterOptions(rowsByMetric, dimensionKey) {
   return Array.from(values).sort((left, right) => left.localeCompare(right));
 }
 
-function getSectorHqMappingSql(rowsByMetric) {
-  const originals = new Map();
-  for (const [metric, rows] of Object.entries(rowsByMetric)) {
-    const fields = GLOBAL_FILTER_FIELD_MAP[metric];
-    if (!fields?.businessUnit) continue;
-    for (const row of rows) {
-      if (normalizeDivisionValue(row[fields.division]).toLowerCase() !== 'sector hq') continue;
-      const original = String(row.__business_unit_original ?? row[fields.businessUnit] ?? '')
-        .replace(/\s+/g, ' ').trim();
-      if (original) originals.set(original.toLowerCase(), original);
-    }
-  }
-  if (!originals.size) return '-- No Sector HQ business units in the current BU filter.';
-  const values = [...originals.values()].sort().map(name =>
-    "    ('" + name.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "')"
-  ).join(',\n');
-  return `MERGE INTO integrated_operations_dev.analytics.bugroupings AS target
-USING (
-  SELECT names.Original, bu.Id AS BusinessUnitId
-  FROM VALUES
-${values}
-  AS names(Original)
-  JOIN integrated_operations_dev.analytics.businessunits AS bu ON bu.Id = 14
-) AS source
-ON lower(trim(regexp_replace(target.Original, r'\\s+', ' '))) = lower(source.Original)
-WHEN MATCHED THEN UPDATE SET BusinessUnitId = source.BusinessUnitId
-WHEN NOT MATCHED THEN INSERT (Original, BusinessUnitId, Excluded)
-VALUES (source.Original, source.BusinessUnitId, false);`;
-}
-
 function getBusinessUnitHierarchy(rowsByMetric) {
   const divisionsByKey = new Map();
 
@@ -6052,29 +6022,6 @@ export default function App() {
     GLOBAL_FILTER_DIMENSIONS.map(({ key }) => [key, getGlobalFilterOptions(candidatesByDimension[key], key)])
   ), [candidatesByDimension]);
   const businessUnitHierarchy = useMemo(() => getBusinessUnitHierarchy(candidatesByDimension.businessUnit), [candidatesByDimension]);
-
-  const buCardStates = {
-    controllableCostsNew: controllableCostsNewState,
-    controllableCostsHana: controllableCostsHanaState,
-    controllableCostsDatabricksRaw: controllableCostsDatabricksRawState,
-    controllableCostsDatabricksNew: controllableCostsDatabricksNewState,
-    customerEscapes: customerEscapesState,
-    otd: otdState,
-    laborNew: laborNewState,
-    laborDatabricks: laborDatabricksState,
-    laborHana: laborHanaState
-  };
-  const buCardsReady = ENABLED_CHART_KEYS.filter(key => GLOBAL_FILTER_FIELD_MAP[key]?.businessUnit)
-    .every(key => !buCardStates[key].loading && !buCardStates[key].error);
-  const lastSectorHqSql = useRef(null);
-  useEffect(() => {
-    if (!buCardsReady) return;
-    const sql = getSectorHqMappingSql(candidatesByDimension.businessUnit);
-    if (sql !== lastSectorHqSql.current) {
-      console.log(sql);
-      lastSectorHqSql.current = sql;
-    }
-  }, [buCardsReady, candidatesByDimension.businessUnit]);
 
   const activeGlobalFilterCount = Object.values(activeGlobalFilters).reduce(
     (count, selectedValues) => count + selectedValues.length,

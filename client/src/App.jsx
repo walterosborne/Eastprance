@@ -1206,26 +1206,11 @@ function getAdaptiveYAxis(axisConfigs, seriesCollections = []) {
   );
 }
 
-function formatDebugDuration(durationMs) {
-  return `${durationMs.toFixed(1)}ms`;
-}
-
 function sumActualValues(rows) {
   return rows.reduce((sum, row) => {
     const numericValue = Number(row.actual_value);
     return Number.isFinite(numericValue) ? sum + numericValue : sum;
   }, 0);
-}
-
-function logClientDebug(scope, message, metadata) {
-  const prefix = `[${new Date().toISOString()}] [client:${scope}] ${message}`;
-
-  if (metadata) {
-    console.log(prefix, metadata);
-    return;
-  }
-
-  console.log(prefix);
 }
 
 function getSourceLabel(source) {
@@ -1343,25 +1328,34 @@ function getGlobalFilterOptions(rowsByMetric, dimensionKey) {
   return Array.from(values).sort((left, right) => left.localeCompare(right));
 }
 
-function getSdsBusinessUnits(rowsByMetric) {
-  const units = new Map();
+function getSectorHqMappingSql(rowsByMetric) {
+  const originals = new Map();
   for (const [metric, rows] of Object.entries(rowsByMetric)) {
     const fields = GLOBAL_FILTER_FIELD_MAP[metric];
     if (!fields?.businessUnit) continue;
     for (const row of rows) {
-      const division = normalizeDivisionValue(row[fields.division]).toLowerCase();
-      if (division !== 'sds' && division !== 'strategic deterrent systems') continue;
-      const original = String(row.__business_unit_original ?? row[fields.businessUnit] ?? '').trim();
-      const group = row.__business_unit_group || '';
-      const key = JSON.stringify([original, group]);
-      if (!units.has(key)) units.set(key, { original, group, metrics: new Set() });
-      units.get(key).metrics.add(metric);
+      if (normalizeDivisionValue(row[fields.division]).toLowerCase() !== 'sector hq') continue;
+      const original = String(row.__business_unit_original ?? row[fields.businessUnit] ?? '')
+        .replace(/\s+/g, ' ').trim();
+      if (original) originals.set(original.toLowerCase(), original);
     }
   }
-  return [...units.values()].sort((a, b) => a.original.localeCompare(b.original) || a.group.localeCompare(b.group))
-    .map(({ original, group, metrics }) => ({
-      'Source BU': original || '(blank)', 'Mapped BU': group || '(unmapped)', Cards: [...metrics].sort().join(', ')
-    }));
+  if (!originals.size) return '-- No Sector HQ business units in the current BU filter.';
+  const values = [...originals.values()].sort().map(name =>
+    "    ('" + name.replaceAll('\\', '\\\\').replaceAll("'", "\\'") + "')"
+  ).join(',\n');
+  return `MERGE INTO integrated_operations_dev.analytics.bugroupings AS target
+USING (
+  SELECT names.Original, bu.Id AS BusinessUnitId
+  FROM VALUES
+${values}
+  AS names(Original)
+  JOIN integrated_operations_dev.analytics.businessunits AS bu ON bu.Id = 14
+) AS source
+ON lower(trim(regexp_replace(target.Original, r'\\s+', ' '))) = lower(source.Original)
+WHEN MATCHED THEN UPDATE SET BusinessUnitId = source.BusinessUnitId
+WHEN NOT MATCHED THEN INSERT (Original, BusinessUnitId, Excluded)
+VALUES (source.Original, source.BusinessUnitId, false);`;
 }
 
 function getBusinessUnitHierarchy(rowsByMetric) {
@@ -4541,19 +4535,10 @@ function useChartWidth() {
   return { chartHostRef: setChartHost, chartWidth };
 }
 
-async function fetchJson(scope, url) {
-  const startTime = performance.now();
-
-  logClientDebug(scope, 'Starting fetch.', { url });
+async function fetchJson(url) {
 
   const response = await fetch(url);
 
-  logClientDebug(scope, 'Received HTTP response.', {
-    url,
-    status: response.status,
-    ok: response.ok,
-    duration: formatDebugDuration(performance.now() - startTime)
-  });
 
   const responseText = await response.text();
   let payload = null;
@@ -4574,13 +4559,6 @@ async function fetchJson(scope, url) {
 
   clearAuthenticationRetryAttempt();
 
-  logClientDebug(scope, 'Parsed JSON payload.', {
-    source: payload.source,
-    rowCount: payload.rowCount,
-    tableName: payload.tableName,
-    fileName: payload.fileName,
-    totalDuration: formatDebugDuration(performance.now() - startTime)
-  });
 
   return payload;
 }
@@ -4659,13 +4637,7 @@ function handleExpiredAuthenticationResponse(response, payload) {
   );
 }
 
-async function fetchApiJson(scope, url, options = {}) {
-  const startTime = performance.now();
-
-  logClientDebug(scope, 'Starting API fetch.', {
-    url,
-    method: options.method || 'GET'
-  });
+async function fetchApiJson(url, options = {}) {
 
   const response = await fetch(url, options);
   const responseText = await response.text();
@@ -4677,12 +4649,6 @@ async function fetchApiJson(scope, url, options = {}) {
     payload = null;
   }
 
-  logClientDebug(scope, 'Received API response.', {
-    url,
-    status: response.status,
-    ok: response.ok,
-    duration: formatDebugDuration(performance.now() - startTime)
-  });
 
   handleExpiredAuthenticationResponse(response, payload);
 
@@ -5036,20 +5002,10 @@ function useCalculatedMetricGoalLine({
         const observationCount = currentSeries.length;
 
         if (!goalLine) {
-          logClientDebug(`${metricKey}-goal`, 'Calculated goal line is unavailable.', {
-            timeline,
-            observationCount
-          });
           setCalculation({ goalLine: null, status: 'unavailable', observationCount });
           return;
         }
 
-        logClientDebug(`${metricKey}-goal`, 'Updated goal from selected metric timeline.', {
-          timeline,
-          observationCount,
-          method: goalLine.method,
-          goalLine
-        });
         setCalculation({
           goalLine,
           seriesSignature,
@@ -5057,17 +5013,12 @@ function useCalculatedMetricGoalLine({
           observationCount
         });
       })
-      .catch((calculationError) => {
+      .catch(() => {
         if (isCancelled) {
           return;
         }
 
         const observationCount = currentSeries.length;
-        logClientDebug(`${metricKey}-goal`, 'Failed to calculate metric goal line.', {
-          timeline,
-          observationCount,
-          error: calculationError?.message ?? String(calculationError)
-        });
         setCalculation({ goalLine: null, status: 'unavailable', observationCount });
       });
 
@@ -5435,16 +5386,10 @@ export default function App() {
     let isMounted = true;
 
     async function loadControllableCostsData() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchJson('controllable-costs', '/api/controllable-costs');
+        const payload = await fetchJson('/api/controllable-costs');
 
         if (!isMounted) {
-          logClientDebug(
-            'controllable-costs',
-            'Component unmounted before controllable costs state update.'
-          );
           return;
         }
 
@@ -5456,21 +5401,8 @@ export default function App() {
           error: '',
           source: getSourceLabel(payload.source)
         });
-
-        logClientDebug('controllable-costs', 'Controllable costs state updated.', {
-          rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
-          source: payload.source,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       } catch (error) {
         if (!isMounted) {
-          logClientDebug(
-            'controllable-costs',
-            'Component unmounted after controllable costs load failure.',
-            {
-              error: error.message
-            }
-          );
           return;
         }
 
@@ -5479,29 +5411,15 @@ export default function App() {
           loading: false,
           error: error.message || 'Unable to load controllable costs data.',
           source: ''
-        });
-
-        logClientDebug('controllable-costs', 'Controllable costs load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
         });
       }
     }
 
     async function loadControllableCostsNewData() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchJson(
-          'controllable-costs-new',
-          '/api/controllable-costs-new'
-        );
+        const payload = await fetchJson('/api/controllable-costs-new');
 
         if (!isMounted) {
-          logClientDebug(
-            'controllable-costs-new',
-            'Component unmounted before new controllable costs state update.'
-          );
           return;
         }
 
@@ -5512,21 +5430,6 @@ export default function App() {
           loading: false,
           error: '',
           source: getSourceLabel(payload.source)
-        });
-
-        logClientDebug('controllable-costs-new', 'New controllable costs state updated.', {
-          rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
-          source: payload.source,
-                queryFile: payload.queryFile,
-          fileName: payload.fileName,
-          sourceRowCount: payload.sourceRowCount,
-          excludedByCostElementKeyCount: payload.excludedByCostElementKeyCount,
-          validCostElementCount: payload.validCostElementCount,
-          years: payload.years,
-          totalCost: payload.totalCost,
-          controllableRowCount: payload.controllableRowCount,
-          uncontrollableRowCount: payload.uncontrollableRowCount,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
         });
       } catch (error) {
         if (!isMounted) {
@@ -5539,28 +5442,14 @@ export default function App() {
           error: error.message || 'Unable to load controllable costs data.',
           source: ''
         });
-
-        logClientDebug('controllable-costs-new', 'New controllable costs load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       }
     }
 
     async function loadControllableCostsHanaData() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchJson(
-          'controllable-costs-hana',
-          '/api/controllable-costs-hana'
-        );
+        const payload = await fetchJson('/api/controllable-costs-hana');
 
         if (!isMounted) {
-          logClientDebug(
-            'controllable-costs-hana',
-            'Component unmounted before HANA controllable costs state update.'
-          );
           return;
         }
 
@@ -5572,19 +5461,8 @@ export default function App() {
           error: '',
           source: getSourceLabel(payload.source)
         });
-
-        logClientDebug('controllable-costs-hana', 'HANA controllable costs state updated.', {
-          rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
-          source: payload.source,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       } catch (error) {
         if (!isMounted) {
-          logClientDebug(
-            'controllable-costs-hana',
-            'Component unmounted after HANA controllable costs load failure.',
-            { error: error.message }
-          );
           return;
         }
 
@@ -5594,20 +5472,12 @@ export default function App() {
           error: error.message || 'Unable to load HANA controllable costs data.',
           source: ''
         });
-
-        logClientDebug('controllable-costs-hana', 'HANA controllable costs load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       }
     }
 
     async function loadDatabricksRawData() {
       try {
-        const payload = await fetchJson(
-          'controllable-costs-databricks-raw',
-          '/api/controllable-costs-databricks-raw'
-        );
+        const payload = await fetchJson('/api/controllable-costs-databricks-raw');
         if (!isMounted) return;
         setControllableCostsDatabricksRawState({
           sourceUpdatedAt: payload.sourceUpdatedAt,
@@ -5627,18 +5497,12 @@ export default function App() {
 
     async function loadDatabricksNewData() {
       try {
-        let payload = await fetchJson(
-          'controllable-costs-databricks-new',
-          '/api/controllable-costs-databricks-new'
-        );
+        let payload = await fetchJson('/api/controllable-costs-databricks-new');
         if (!isMounted) return;
         // A successful empty response may be a cached snapshot from before the
         // lookup upload. Refresh it once so a new upload can appear immediately.
         if (Array.isArray(payload.rows) && payload.rows.length === 0) {
-          payload = await fetchJson(
-            'controllable-costs-databricks-new-refresh',
-            '/api/controllable-costs-databricks-new?refresh=1'
-          );
+          payload = await fetchJson('/api/controllable-costs-databricks-new?refresh=1');
           if (!isMounted) return;
         }
         if (payload.tableName !== 'source_systems_dev.sql_central_integration.lfc_transaction_details_s3') {
@@ -5668,13 +5532,10 @@ export default function App() {
     }
 
     async function loadSifData() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchJson('sif', '/api/sif-incidents');
+        const payload = await fetchJson('/api/sif-incidents');
 
         if (!isMounted) {
-          logClientDebug('sif', 'Component unmounted before SIF state update.');
           return;
         }
 
@@ -5685,17 +5546,8 @@ export default function App() {
           error: '',
           source: getSourceLabel(payload.source)
         });
-
-        logClientDebug('sif', 'SIF state updated.', {
-          rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
-          source: payload.source,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       } catch (error) {
         if (!isMounted) {
-          logClientDebug('sif', 'Component unmounted after SIF load failure.', {
-            error: error.message
-          });
           return;
         }
 
@@ -5705,22 +5557,14 @@ export default function App() {
           error: error.message || 'Unable to load SIF data.',
           source: ''
         });
-
-        logClientDebug('sif', 'SIF load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       }
     }
 
     async function loadPotentialSifData() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchJson('potential-sif', '/api/potential-sif-incidents');
+        const payload = await fetchJson('/api/potential-sif-incidents');
 
         if (!isMounted) {
-          logClientDebug('potential-sif', 'Component unmounted before potential SIF state update.');
           return;
         }
 
@@ -5731,17 +5575,8 @@ export default function App() {
           error: '',
           source: getSourceLabel(payload.source)
         });
-
-        logClientDebug('potential-sif', 'Potential SIF state updated.', {
-          rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
-          source: payload.source,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       } catch (error) {
         if (!isMounted) {
-          logClientDebug('potential-sif', 'Component unmounted after potential SIF load failure.', {
-            error: error.message
-          });
           return;
         }
 
@@ -5751,22 +5586,14 @@ export default function App() {
           error: error.message || 'Unable to load potential SIF data.',
           source: ''
         });
-
-        logClientDebug('potential-sif', 'Potential SIF load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       }
     }
 
     async function loadNmfrData() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchJson('nmfr', '/api/nmfr');
+        const payload = await fetchJson('/api/nmfr');
 
         if (!isMounted) {
-          logClientDebug('nmfr', 'Component unmounted before NMFR state update.');
           return;
         }
 
@@ -5777,17 +5604,8 @@ export default function App() {
           error: '',
           source: getSourceLabel(payload.source)
         });
-
-        logClientDebug('nmfr', 'NMFR state updated.', {
-          rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
-          source: payload.source,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       } catch (error) {
         if (!isMounted) {
-          logClientDebug('nmfr', 'Component unmounted after NMFR load failure.', {
-            error: error.message
-          });
           return;
         }
 
@@ -5797,17 +5615,12 @@ export default function App() {
           error: error.message || 'Unable to load NMFR data.',
           source: ''
         });
-
-        logClientDebug('nmfr', 'NMFR load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       }
     }
 
     async function loadCustomerEscapesData() {
       try {
-        const payload = await fetchJson('customer-escapes', '/api/customer-escapes');
+        const payload = await fetchJson('/api/customer-escapes');
         if (isMounted) setCustomerEscapesState({
           refreshedAt: payload.refreshedAt,
           rows: Array.isArray(payload.rows) ? payload.rows : [], loading: false, error: ''
@@ -5820,13 +5633,10 @@ export default function App() {
     }
 
     async function loadOtdData() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchJson('otd', '/api/otd');
+        const payload = await fetchJson('/api/otd');
 
         if (!isMounted) {
-          logClientDebug('otd', 'Component unmounted before OTD state update.');
           return;
         }
 
@@ -5837,17 +5647,8 @@ export default function App() {
           error: '',
           source: getSourceLabel(payload.source)
         });
-
-        logClientDebug('otd', 'OTD state updated.', {
-          rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
-          source: payload.source,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       } catch (error) {
         if (!isMounted) {
-          logClientDebug('otd', 'Component unmounted after OTD load failure.', {
-            error: error.message
-          });
           return;
         }
 
@@ -5857,22 +5658,14 @@ export default function App() {
           error: error.message || 'Unable to load OTD data.',
           source: ''
         });
-
-        logClientDebug('otd', 'OTD load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       }
     }
 
     async function loadLaborData() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchJson('labor', '/api/labor-utilization');
+        const payload = await fetchJson('/api/labor-utilization');
 
         if (!isMounted) {
-          logClientDebug('labor', 'Component unmounted before labor state update.');
           return;
         }
 
@@ -5883,17 +5676,8 @@ export default function App() {
           error: '',
           source: getSourceLabel(payload.source)
         });
-
-        logClientDebug('labor', 'Labor state updated.', {
-          rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
-          source: payload.source,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       } catch (error) {
         if (!isMounted) {
-          logClientDebug('labor', 'Component unmounted after labor load failure.', {
-            error: error.message
-          });
           return;
         }
 
@@ -5902,23 +5686,15 @@ export default function App() {
           loading: false,
           error: error.message || 'Unable to load labor utilization data.',
           source: ''
-        });
-
-        logClientDebug('labor', 'Labor load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
         });
       }
     }
 
     async function loadLaborNewData() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchJson('labor-new', '/api/labor-utilization-new');
+        const payload = await fetchJson('/api/labor-utilization-new');
 
         if (!isMounted) {
-          logClientDebug('labor-new', 'Component unmounted before new labor state update.');
           return;
         }
 
@@ -5929,24 +5705,8 @@ export default function App() {
           error: '',
           source: getSourceLabel(payload.source)
         });
-
-        logClientDebug('labor-new', 'New labor dataset state updated.', {
-          rowCount: payload.rowCount,
-          sourceRowCount: payload.sourceRowCount,
-          invalidRowCount: payload.invalidRowCount,
-          years: payload.years,
-          totalEnteredHours: payload.totalEnteredHours,
-          laborCategoryCounts: payload.laborCategoryCounts,
-          source: payload.source,
-                queryFile: payload.queryFile,
-          fileName: payload.fileName,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       } catch (error) {
         if (!isMounted) {
-          logClientDebug('labor-new', 'Component unmounted after new labor load failure.', {
-            error: error.message
-          });
           return;
         }
 
@@ -5955,18 +5715,13 @@ export default function App() {
           loading: false,
           error: error.message || 'Unable to load labor utilization data.',
           source: ''
-        });
-
-        logClientDebug('labor-new', 'New labor dataset load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
         });
       }
     }
 
     async function loadLaborDatabricksData() {
       try {
-        const payload = await fetchJson('labor-databricks', '/api/labor-databricks');
+        const payload = await fetchJson('/api/labor-databricks');
         if (isMounted) {
           setLaborDatabricksState({
             sourceUpdatedAt: payload.sourceUpdatedAt,
@@ -5987,13 +5742,10 @@ export default function App() {
     }
 
     async function loadLaborHanaData() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchJson('labor-hana', '/api/labor-utilization-hana');
+        const payload = await fetchJson('/api/labor-utilization-hana');
 
         if (!isMounted) {
-          logClientDebug('labor-hana', 'Component unmounted before HANA labor state update.');
           return;
         }
 
@@ -6004,19 +5756,8 @@ export default function App() {
           error: '',
           source: getSourceLabel(payload.source)
         });
-
-        logClientDebug('labor-hana', 'HANA labor state updated.', {
-          rowCount: Array.isArray(payload.rows) ? payload.rows.length : 0,
-          source: payload.source,
-          sourceRowCount: payload.sourceRowCount,
-          organizationCount: payload.organizationCount,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       } catch (error) {
         if (!isMounted) {
-          logClientDebug('labor-hana', 'Component unmounted after HANA labor load failure.', {
-            error: error.message
-          });
           return;
         }
 
@@ -6026,15 +5767,9 @@ export default function App() {
           error: error.message || 'Unable to load HANA labor utilization data.',
           source: ''
         });
-
-        logClientDebug('labor-hana', 'HANA labor load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       }
     }
 
-    logClientDebug('dashboard', 'Starting dashboard data load.');
 
     if (LEGACY_CONTROLLABLE_COSTS_CARD_ENABLED) {
       loadControllableCostsData();
@@ -6061,7 +5796,6 @@ export default function App() {
 
     return () => {
       isMounted = false;
-      logClientDebug('dashboard', 'Dashboard component unmounted.');
     };
   }, []);
 
@@ -6069,22 +5803,16 @@ export default function App() {
     let isMounted = true;
 
     async function loadDashboardPresets() {
-      const startTime = performance.now();
-
       try {
-        const payload = await fetchApiJson('presets', '/api/dashboard-presets');
+        const payload = await fetchApiJson('/api/dashboard-presets');
 
         if (!isMounted) {
-          logClientDebug('presets', 'Component unmounted before presets state update.');
           return;
         }
 
         const presets = Array.isArray(payload?.presets) ? payload.presets : [];
 
         const currentUser = payload?.currentUser ?? null;
-        if (currentUser?.identity_source === 'entra-graph') {
-          console.log('[QMI] Entra email:', currentUser.email || '(unavailable)');
-        }
 
         setDashboardPresetsState({
           currentUser,
@@ -6103,16 +5831,8 @@ export default function App() {
           );
         }
 
-        logClientDebug('presets', 'Dashboard presets state updated.', {
-          presetCount: presets.length,
-          storageAvailable: Boolean(payload?.storageAvailable),
-          totalDuration: formatDebugDuration(performance.now() - startTime)
-        });
       } catch (error) {
         if (!isMounted) {
-          logClientDebug('presets', 'Component unmounted after presets load failure.', {
-            error: error.message
-          });
           return;
         }
 
@@ -6123,11 +5843,6 @@ export default function App() {
           error: error.message || 'Unable to load dashboard presets.',
           storageAvailable: false,
           storageMessage: ''
-        });
-
-        logClientDebug('presets', 'Dashboard presets load failed.', {
-          error: error.message,
-          totalDuration: formatDebugDuration(performance.now() - startTime)
         });
       }
     }
@@ -6302,31 +6017,6 @@ export default function App() {
     controllableCostsDatabricksRawState.rows, controllableCostsDatabricksNewState.rows, sifState.rows, potentialSifState.rows,
     nmfrState.rows, otdState.rows, customerEscapesState.rows, laborNewState.rows, laborDatabricksState.rows,
     laborHanaState.rows]);
-  useEffect(() => {
-    let active = true;
-    fetchJson('facility-groupings', '/api/facility-groupings')
-      .then(({ groups }) => {
-        if (!active) return;
-        const titles = groups.map(({ group }) => group);
-        console.group(`[QMI] Facility group titles (${titles.length})`);
-        console.log(titles.join('\n'));
-        console.groupEnd();
-      })
-      .catch(error => {
-        if (active) console.warn('[QMI] Unable to list facility group titles:', error.message);
-      });
-    return () => { active = false; };
-  }, []);
-
-  const lastSdsBuLog = useRef(null);
-  useEffect(() => {
-    const entries = getSdsBusinessUnits(dashboardRowsByMetric);
-    const signature = JSON.stringify(entries);
-    if (signature !== lastSdsBuLog.current) {
-      console.log('[QMI] SDS business units', entries);
-      lastSdsBuLog.current = signature;
-    }
-  }, [dashboardRowsByMetric]);
   const selectableRows = useMemo(() => Object.fromEntries(
     Object.entries(dashboardRowsByMetric).filter(([metric]) => ENABLED_CHART_KEYS.includes(metric))
       .map(([metric, rows]) => [metric, getSelectableRows(rows, metric, selectedDateRange)])
@@ -6362,6 +6052,29 @@ export default function App() {
     GLOBAL_FILTER_DIMENSIONS.map(({ key }) => [key, getGlobalFilterOptions(candidatesByDimension[key], key)])
   ), [candidatesByDimension]);
   const businessUnitHierarchy = useMemo(() => getBusinessUnitHierarchy(candidatesByDimension.businessUnit), [candidatesByDimension]);
+
+  const buCardStates = {
+    controllableCostsNew: controllableCostsNewState,
+    controllableCostsHana: controllableCostsHanaState,
+    controllableCostsDatabricksRaw: controllableCostsDatabricksRawState,
+    controllableCostsDatabricksNew: controllableCostsDatabricksNewState,
+    customerEscapes: customerEscapesState,
+    otd: otdState,
+    laborNew: laborNewState,
+    laborDatabricks: laborDatabricksState,
+    laborHana: laborHanaState
+  };
+  const buCardsReady = ENABLED_CHART_KEYS.filter(key => GLOBAL_FILTER_FIELD_MAP[key]?.businessUnit)
+    .every(key => !buCardStates[key].loading && !buCardStates[key].error);
+  const lastSectorHqSql = useRef(null);
+  useEffect(() => {
+    if (!buCardsReady) return;
+    const sql = getSectorHqMappingSql(candidatesByDimension.businessUnit);
+    if (sql !== lastSectorHqSql.current) {
+      console.log(sql);
+      lastSectorHqSql.current = sql;
+    }
+  }, [buCardsReady, candidatesByDimension.businessUnit]);
 
   const activeGlobalFilterCount = Object.values(activeGlobalFilters).reduce(
     (count, selectedValues) => count + selectedValues.length,
@@ -8544,10 +8257,10 @@ export default function App() {
 
     let state = selectedPreset.state;
     try {
-      const { aliases } = await fetchApiJson('division-groupings', '/api/division-groupings');
+      const { aliases } = await fetchApiJson('/api/division-groupings');
       state = groupPresetDivisions(state, aliases);
-    } catch (error) {
-      logClientDebug('presets', 'Using saved division labels because groupings are unavailable.');
+    } catch {
+      // Use the saved division labels when the lookup is unavailable.
     }
     applyDashboardPresetState(state, selectedPreset.name);
   };
@@ -8588,7 +8301,7 @@ export default function App() {
     setPresetAction('clear');
     setPresetStatus({ kind: '', message: '' });
     try {
-      const { presets } = await fetchApiJson('presets', `/api/dashboard-presets/${selectedPresetSlot}`, { method: 'DELETE' });
+      const { presets } = await fetchApiJson(`/api/dashboard-presets/${selectedPresetSlot}`, { method: 'DELETE' });
       setDashboardPresetsState(current => ({ ...current, presets }));
       setPresetStatus({ kind: 'success', message: `Cleared slot ${selectedPresetSlot}.` });
     } catch (error) {
@@ -8669,7 +8382,6 @@ export default function App() {
         selectedDateRange
       });
       const payload = await fetchApiJson(
-        'presets',
         `/api/dashboard-presets/${selectedPresetSlot}`,
         {
           method: 'PUT',

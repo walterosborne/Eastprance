@@ -1,5 +1,5 @@
+import { verticalXAxis } from './chartAxis.mjs';
 import { getLastCompletedMonthStamp } from '../../shared/latestMonthOutlier.mjs';
-import { includeSelectedFilterOptions } from './hierarchyFilterUtils';
 import { ChartGoal, EmptyChartGoal, axisIncludingGoal } from './ChartGoal';
 import { findLatestMonthOutlier, excludeProcessingMonth, getProcessingMonthNote } from './latestMonthProcessing.mjs';
 import { getLatestDataMonth, hasKpiValue, KpiMonthLabel } from './KpiMonth';
@@ -7,13 +7,10 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChartColumn, faChartLine } from '@fortawesome/free-solid-svg-icons';
 import {
-  Autocomplete,
-  Checkbox,
   FormControl,
   MenuItem,
   Paper,
   Select,
-  TextField,
   ToggleButton,
   ToggleButtonGroup
 } from '@mui/material';
@@ -32,9 +29,8 @@ import {
 } from '@mui/x-charts';
 
 const RAW_TABLE_NAME = 'finance_dev.analytics.dev_cv_transaction_details';
-const ALL_FILTER_VALUE = '__all__';
 const MAX_PALETTE_GROUPS = 20;
-const CHART_HEIGHT = 332;
+const CHART_HEIGHT = 390;
 const CHART_MARGIN = { top: 12, right: 12, bottom: 4, left: 0 };
 const VIEW_CONFIG = {
   monthly: { label: 'Monthly' },
@@ -124,11 +120,8 @@ const timelineToggleButtonSx = {
 };
 
 const chartTypeToggleGroupSx = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-  gridAutoRows: 'minmax(0, 1fr)',
-  width: '88px',
-  minWidth: '88px',
+  display: 'inline-flex',
+  minWidth: 0,
   alignItems: 'center',
   backgroundColor: 'var(--surface-muted)',
   border: '1px solid var(--border)',
@@ -137,17 +130,15 @@ const chartTypeToggleGroupSx = {
   gap: '0.18rem',
   overflow: 'hidden',
   '& .MuiToggleButtonGroup-grouped': {
-    width: '100%',
-    minWidth: 0,
     margin: 0,
     border: 0
   }
 };
 
 const chartTypeToggleButtonSx = {
-  minWidth: 28,
-  width: '100%',
-  height: 28,
+  minWidth: 36,
+  width: 36,
+  height: 34,
   border: 0,
   borderRadius: '999px !important',
   color: 'var(--text-secondary)',
@@ -200,72 +191,6 @@ const inlineSelectSx = {
   '& .MuiSvgIcon-root': {
     color: 'var(--input-text)',
     fontSize: '0.95rem'
-  }
-};
-
-const inlineAutocompleteSx = {
-  width: '100%',
-  minWidth: 0,
-  '& .MuiOutlinedInput-root': {
-    minHeight: 32,
-    height: 32,
-    flexWrap: 'nowrap',
-    borderRadius: '999px',
-    padding: '0 50px 0 10px !important',
-    fontSize: '0.75rem',
-    color: 'var(--input-text)',
-    backgroundColor: 'var(--input-bg)'
-  },
-  '& .MuiAutocomplete-input': {
-    minWidth: '20px !important',
-    padding: '0 !important',
-    fontSize: '0.75rem',
-    fontWeight: 600,
-    color: 'var(--input-text)'
-  },
-  '& .MuiAutocomplete-input::placeholder': {
-    color: 'var(--input-text)',
-    opacity: 1
-  },
-  '& .raw-filter-value-summary': {
-    minWidth: 0,
-    maxWidth: '100%',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    flexShrink: 1,
-    fontWeight: 600,
-    color: 'var(--input-text)'
-  },
-  '& .MuiOutlinedInput-root.Mui-focused .raw-filter-value-summary': {
-    display: 'none'
-  },
-  '& .MuiOutlinedInput-notchedOutline': {
-    borderColor: 'var(--input-border)'
-  },
-  '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline, & .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
-    borderColor: 'var(--text-primary)'
-  },
-  '& .MuiAutocomplete-endAdornment': {
-    right: 5,
-    top: '50%',
-    transform: 'translateY(-50%)'
-  },
-  '& .MuiAutocomplete-clearIndicator, & .MuiAutocomplete-popupIndicator': {
-    p: 0.25,
-    color: 'var(--input-text)'
-  },
-  '& .MuiSvgIcon-root': {
-    fontSize: '0.95rem'
-  }
-};
-
-const optionCheckboxSx = {
-  p: 0.25,
-  mr: 0.6,
-  color: 'var(--text-secondary)',
-  '&.Mui-checked': {
-    color: 'var(--selected-bg)'
   }
 };
 
@@ -332,11 +257,6 @@ function getVisibleRows(rows) {
     const stamp = getMonthStamp(row);
     return stamp != null && stamp >= Date.UTC(2025, 0, 1) && stamp <= lastCompletedMonthStamp;
   });
-}
-
-function getFilterOptions(rows, fieldName) {
-  return [...new Set(rows.map((row) => normalizeText(row?.[fieldName])).filter(Boolean))]
-    .sort((left, right) => left.localeCompare(right));
 }
 
 function buildTrendData(rows, viewMode) {
@@ -638,23 +558,22 @@ function ChartControls({
   sourceLabel,
   variant,
   onVariantChange,
-  filterField,
-  onFilterFieldChange,
-  filterValues,
-  onFilterValuesChange,
-  filterValueOptions,
+  paretoGroupField,
+  onParetoGroupFieldChange,
   paletteGroupField,
   onPaletteGroupFieldChange,
   paletteColorField,
   onPaletteColorFieldChange
 }) {
   const isPaletteMode = variant === 'palette';
-  const activeFilter = FILTER_FIELDS.find((option) => option.value === filterField) ?? FILTER_FIELDS[0];
+  const isParetoMode = variant === 'pareto';
+  const hasCustomization = isPaletteMode || isParetoMode;
+  const activeParetoGroup = FILTER_FIELDS.find((option) => option.value === paretoGroupField) ?? FILTER_FIELDS[0];
   const paletteGroupOptions = FILTER_FIELDS.filter((option) => option.value !== paletteColorField);
   const paletteColorOptions = FILTER_FIELDS.filter((option) => option.value !== paletteGroupField);
 
   return (
-    <div className="chart-type-toggle-bar chart-type-toggle-bar-with-filter">
+    <div className={`chart-type-toggle-bar${hasCustomization ? ' chart-type-toggle-bar-with-filter' : ''}`}>
       <ToggleButtonGroup
         value={variant}
         exclusive
@@ -679,51 +598,25 @@ function ChartControls({
         </ToggleButton>
       </ToggleButtonGroup>
 
-      <div className={`chart-type-inline-filter chart-type-inline-filter-visible${isPaletteMode ? ' chart-type-inline-filter-palette' : ''}`}>
-        <FormControl fullWidth size="small" sx={inlineSelectSx}>
-          <Select
-            value={filterField}
-            onChange={(event) => onFilterFieldChange(event.target.value)}
-            renderValue={() => activeFilter.label}
-            MenuProps={selectMenuProps}
-            inputProps={{ 'aria-label': `Select ${sourceLabel} filter field` }}
-          >
-            {FILTER_FIELDS.map((option) => (
-              <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-
-        <Autocomplete
-          multiple
-          disableCloseOnSelect
-          options={filterValueOptions}
-          value={filterValues}
-          onChange={(_event, nextValues) => onFilterValuesChange(nextValues)}
-          renderValue={(selectedValues) => (
-            <span className="raw-filter-value-summary">
-              {selectedValues.length === 1 ? selectedValues[0] : `${selectedValues.length} selected`}
-            </span>
-          )}
-          renderOption={(optionProps, option, { selected }) => {
-            const { key, ...remainingOptionProps } = optionProps;
-            return (
-              <li key={key} {...remainingOptionProps}>
-                <Checkbox checked={selected} size="small" disableRipple sx={optionCheckboxSx} />
-                {option}
-              </li>
-            );
-          }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              placeholder={filterValues.length === 0 ? activeFilter.allLabel : ''}
-              inputProps={{ ...params.inputProps, 'aria-label': `Select ${sourceLabel} filter values` }}
-            />
-          )}
-          slotProps={{ paper: selectMenuProps.PaperProps }}
-          sx={inlineAutocompleteSx}
-        />
+      <div className={`chart-type-inline-filter${hasCustomization ? ' chart-type-inline-filter-visible' : ''}${isPaletteMode ? ' chart-type-inline-filter-palette' : ''}`}>
+        {isParetoMode && (
+          <div className="chart-type-inline-field">
+            <span className="chart-type-inline-field-label">Group by</span>
+            <FormControl fullWidth size="small" sx={inlineSelectSx}>
+              <Select
+                value={paretoGroupField}
+                onChange={(event) => onParetoGroupFieldChange(event.target.value)}
+                renderValue={() => activeParetoGroup.label}
+                MenuProps={selectMenuProps}
+                inputProps={{ 'aria-label': `Select ${sourceLabel} Pareto group field` }}
+              >
+                {FILTER_FIELDS.map((option) => (
+                  <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </div>
+        )}
 
         {isPaletteMode && (
           <>
@@ -800,7 +693,7 @@ function TrendChart({ width, variant, data, goalLine, scaleMax }) {
     height: CHART_HEIGHT,
     hideLegend: true,
     margin: CHART_MARGIN,
-    xAxis: [{ scaleType: variant === 'bar' ? 'band' : 'point', height: 28, data: data.labels }],
+    xAxis: [{ scaleType: variant === 'bar' ? 'band' : 'point', ...verticalXAxis, data: data.labels }],
     yAxis,
     series: variant === 'bar' ? series.map(({ showMark, ...item }) => item) : series,
     grid: { horizontal: true },
@@ -840,7 +733,7 @@ function ParetoChart({ width, data, goalLine }) {
           showMark: false
         }
       ]}
-      xAxis={[{ id: 'raw-pareto-categories', scaleType: 'band', height: 28, data: data.labels }]}
+      xAxis={[{ id: 'raw-pareto-categories', scaleType: 'band', ...verticalXAxis, data: data.labels }]}
       yAxis={[
         axisIncludingGoal({
           id: 'value-axis',
@@ -888,8 +781,7 @@ export default memo(function DatabricksRawComparisonCard({
   order = 3
 }) {
   const [viewMode, setViewMode] = useState('monthly');
-  const [filterField, setFilterField] = useState('facility');
-  const [filterValues, setFilterValues] = useState([]);
+  const [paretoGroupField, setParetoGroupField] = useState('facility');
   const [paletteGroupField, setPaletteGroupField] = useState('facility');
   const [paletteColorField, setPaletteColorField] = useState(FILTER_FIELDS[1].value);
   const { chartHostRef, chartWidth } = useChartWidth();
@@ -899,14 +791,7 @@ export default memo(function DatabricksRawComparisonCard({
     () => applyGlobalFilters(visibleRows, metricKey, globalFilters),
     [visibleRows, globalFilters, applyGlobalFilters, metricKey]
   );
-  const filterValueOptions = useMemo(
-    () => includeSelectedFilterOptions(getFilterOptions(globallyFilteredRows, filterField), filterValues),
-    [globallyFilteredRows, filterField, filterValues]
-  );
-  const filteredRows = useMemo(() => globallyFilteredRows.filter((row) => (
-    filterValues.length === 0
-    || filterValues.includes(normalizeText(row?.[filterField]))
-  )), [globallyFilteredRows, filterValues, filterField]);
+  const filteredRows = globallyFilteredRows;
   const processingMonth = useMemo(() => {
     const monthlyTotals = new Map();
     for (const row of filteredRows) {
@@ -944,9 +829,9 @@ export default memo(function DatabricksRawComparisonCard({
   );
   const paretoData = useMemo(
     () => chartVariant === 'pareto'
-      ? buildParetoData(chartRows, filterField)
+      ? buildParetoData(chartRows, paretoGroupField)
       : { labels: [], series: [] },
-    [chartRows, filterField, chartVariant]
+    [chartRows, paretoGroupField, chartVariant]
   );
   const { summaryMonth, summaryValue } = useMemo(() => {
     const month = getLatestDataMonth(selectedRows,
@@ -1050,7 +935,7 @@ export default memo(function DatabricksRawComparisonCard({
                   height={CHART_HEIGHT}
                   hideLegend
                   margin={CHART_MARGIN}
-                  xAxis={[{ scaleType: 'band', height: 28, data: paletteData.labels }]}
+                  xAxis={[{ scaleType: 'band', ...verticalXAxis, data: paletteData.labels }]}
                   yAxis={[axisIncludingGoal({
                     min: 0,
                     width: 66,
@@ -1083,14 +968,8 @@ export default memo(function DatabricksRawComparisonCard({
                 sourceLabel={sourceLabel}
                 variant={chartVariant}
                 onVariantChange={onVariantChange}
-                filterField={filterField}
-                onFilterFieldChange={(nextField) => {
-                  setFilterField(nextField);
-                  setFilterValues([]);
-                }}
-                filterValues={filterValues}
-                onFilterValuesChange={setFilterValues}
-                filterValueOptions={filterValueOptions}
+                paretoGroupField={paretoGroupField}
+                onParetoGroupFieldChange={setParetoGroupField}
                 paletteGroupField={paletteGroupField}
                 onPaletteGroupFieldChange={(nextField) => {
                   setPaletteGroupField(nextField);

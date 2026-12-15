@@ -614,10 +614,6 @@ a.branding-banner-main:hover {
   padding: 0.5rem 0.78rem;
 }
 
-.global-filter-backdrop {
-  display: none;
-}
-
 .global-filter-tray {
   position: relative;
   z-index: 11;
@@ -1250,52 +1246,57 @@ h1 {
   justify-content: center;
   align-items: center;
   gap: 0;
+  width: 100%;
   min-height: 1.65rem;
-  margin-top: -0.15rem;
   min-width: 0;
 }
 
-.chart-type-toggle-bar-with-filter {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1fr) 176px minmax(0, 1fr);
-  align-items: center;
-  width: 100%;
+@media (max-width: 400px) {
+  .chart-type-toggle-bar-with-filter {
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+  }
+  .chart-type-toggle-bar-with-filter > .chart-type-inline-filter-visible {
+    width: 100%;
+    margin-left: 0;
+  }
 }
 
-.chart-type-toggle-bar-with-filter > .MuiToggleButtonGroup-root {
-  grid-column: 2;
-}
-
-.chart-type-toggle-bar-with-filter > .chart-type-inline-filter {
-  grid-column: 4;
+.chart-type-toggle-bar > .MuiToggleButtonGroup-root {
+  flex: 0 0 auto;
 }
 
 .chart-type-inline-filter {
   display: grid;
-  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto;
   gap: 0.35rem;
   align-content: center;
   width: 0;
   min-width: 0;
-  max-width: 0;
   max-height: 0;
+  margin-left: 0;
   opacity: 0;
   overflow: hidden;
   pointer-events: none;
-  transition: max-width 160ms ease, max-height 160ms ease, opacity 160ms ease;
+  transition: width 180ms ease, margin-left 180ms ease, opacity 180ms ease;
 }
 
 .chart-type-inline-filter-visible {
-  width: 176px;
-  max-width: 176px;
-  max-height: 96px;
+  width: min(176px, 47%);
+  max-height: none;
+  margin-left: 0.65rem;
   opacity: 1;
   pointer-events: auto;
 }
 
 .chart-type-inline-filter-palette {
-  grid-template-rows: repeat(4, auto);
-  max-height: none;
+  grid-template-rows: repeat(2, auto);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-type-inline-filter {
+    transition: none;
+  }
 }
 
 .chart-type-inline-field {
@@ -1448,6 +1449,7 @@ h1 {
   grid-template-rows: 0.78rem 1.22rem 0.78rem 0.84rem 0.78rem;
   align-items: baseline;
   align-content: start;
+  text-align: center;
   min-width: 0;
   padding-inline: 0.3rem;
   padding-inline: clamp(0.2rem, 1.5cqi, 0.55rem);
@@ -1464,6 +1466,8 @@ h1 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.metric-overview-summary-kpi-only { text-align: center; }
 
 .metric-overview-label,
 .kpi-caption,
@@ -1602,8 +1606,8 @@ h1 {
   align-items: start;
   justify-items: stretch;
   width: 100%;
-  height: 338px;
-  min-height: 338px;
+  height: 396px;
+  min-height: 396px;
   max-width: 100%;
   min-width: 0;
   padding: 0.15rem 0.05rem 0.05rem;
@@ -1923,50 +1927,17 @@ h1 {
     align-items: center;
   }
 
-  .global-filter-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    display: block;
-    width: 100%;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    background: rgba(5, 10, 18, 0.42);
-    backdrop-filter: blur(1.5px);
-  }
-
   .global-filter-tray {
-    position: fixed;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 41;
-    display: flex;
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
-    width: 100%;
-    max-height: min(78vh, 620px);
-    max-height: min(78dvh, 620px);
-    padding: 0;
-    overflow: hidden;
-    border-right: 0;
-    border-bottom: 0;
-    border-left: 0;
-    border-radius: 18px 18px 0 0;
-    background: var(--surface);
-    box-shadow: 0 -18px 48px var(--popover-shadow);
-    animation: filter-sheet-reveal 180ms ease-out;
+    padding: 0.65rem;
   }
 
   .global-filter-tray-heading {
-    flex: 0 0 auto;
     flex-direction: row;
     align-items: center;
-    gap: 1rem;
-    padding: 0.85rem 1rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
 
   .global-filter-tray-eyebrow {
@@ -1997,9 +1968,7 @@ h1 {
     display: grid;
     gap: 0.85rem;
     min-height: 0;
-    padding: 0.9rem 1rem calc(1rem + env(safe-area-inset-bottom));
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    padding: 0;
   }
 
   .global-filter-fields {

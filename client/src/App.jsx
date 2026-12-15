@@ -1,3 +1,4 @@
+import { VERTICAL_X_AXIS_HEIGHT, verticalXAxis, truncateAxisTick } from './chartAxis.mjs';
 import { cardFreshness } from './cardFreshness.mjs';
 import { ChartGoal, EmptyChartGoal, axisIncludingGoal, chartAxesWithGoal, percentGoalAxis } from './ChartGoal';
 import {
@@ -30,15 +31,12 @@ import {
   faSun
 } from '@fortawesome/free-solid-svg-icons';
 import {
-  Autocomplete,
-  Checkbox,
   Dialog,
   FormControl,
   MenuItem,
   Paper,
   Select,
   Slider,
-  TextField,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip
@@ -91,7 +89,6 @@ import {
 import {
   businessUnitFilterMatches,
   facilityFilterMatches,
-  includeSelectedFilterOptions,
   isUnmappedCostCenterFacility,
   makeFacilityGroupToken,
   parseFacilityFilterToken
@@ -575,9 +572,9 @@ const LABOR_VIEW_CONFIG = {
 const DEFAULT_CHART_MARGIN = { top: 12, right: 12, bottom: 4, left: 0 };
 const INCIDENT_CHART_MARGIN = DEFAULT_CHART_MARGIN;
 const LABOR_CHART_MARGIN = { top: 12, right: 12, bottom: 4, left: 0 };
-const CHART_HEIGHT = 332;
+const CHART_HEIGHT = 390;
 const INCIDENT_CHART_HEIGHT = CHART_HEIGHT;
-const INCIDENT_X_AXIS_HEIGHT = 28;
+const INCIDENT_X_AXIS_HEIGHT = VERTICAL_X_AXIS_HEIGHT;
 const Y_AXIS_WIDTH_STEPS = [28, 34, 40, 46, 52, 58, 64, 72, 80, 88];
 const OTD_UNITS_Y_AXIS = [
   {
@@ -768,32 +765,10 @@ const chartTypeToggleGroupSx = {
   }
 };
 
-const chartTypeToggleGroupFilterSx = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-  gridAutoRows: 'minmax(0, 1fr)',
-  width: '88px',
-  minWidth: '88px',
-  padding: '0.18rem',
-  gap: '0.18rem',
-  borderRadius: '14px',
-  '& .MuiToggleButtonGroup-grouped': {
-    flex: 'none',
-    width: '100%',
-    minWidth: 0,
-    margin: 0,
-    border: 0
-  },
-  '& .MuiToggleButton-root': {
-    width: '100%',
-    minWidth: 0
-  }
-};
-
 const chartTypeToggleButtonSx = {
-  minWidth: 28,
-  width: 28,
-  height: 28,
+  minWidth: 36,
+  width: 36,
+  height: 34,
   border: 0,
   borderRadius: '999px !important',
   color: 'var(--text-secondary)',
@@ -1246,12 +1221,6 @@ function getSelectableRows(rows, metric, range) {
   });
 }
 
-function getFilterOptions(rows, fieldName) {
-  return Array.from(
-    new Set(rows.map((row) => row[fieldName]).filter((value) => typeof value === 'string' && value))
-  ).sort((left, right) => left.localeCompare(right));
-}
-
 function coerceFilterValues(value) {
   const candidateValues = Array.isArray(value) ? value : [value];
 
@@ -1261,14 +1230,6 @@ function coerceFilterValues(value) {
       && candidate.length > 0
       && candidate !== ALL_FILTER_VALUE
   )));
-}
-
-function useChartFilterRows(rows, field, values) {
-  return useMemo(() => {
-    if (!values.length) return rows;
-    const selected = new Set(values);
-    return rows.filter((row) => selected.has(row[field]));
-  }, [rows, field, values]);
 }
 
 function createEmptyGlobalFilters() {
@@ -3299,7 +3260,7 @@ function MetricTrendChart({
   height,
   margin,
   labels,
-  xAxisHeight = 28,
+  xAxisHeight = VERTICAL_X_AXIS_HEIGHT,
   selectedDateRange = null,
   yAxis,
   series,
@@ -3323,10 +3284,11 @@ function MetricTrendChart({
     xAxis: [
       {
         scaleType: variant === 'bar' ? 'band' : 'point',
+        ...verticalXAxis,
         height: xAxisHeight,
         data: labels,
         valueFormatter: (value, context) =>
-          formatMonthlyAxisTick(value, context, selectedDateRange)
+          truncateAxisTick(formatMonthlyAxisTick(value, context, selectedDateRange), context)
       }
     ],
     yAxis: chartAxesWithGoal(chartYAxis, goalLine, usePercentGoalAxis),
@@ -3388,7 +3350,7 @@ function StackedCategoryBarChart({
       xAxis={[
         {
           scaleType: 'band',
-          height: 28,
+          ...verticalXAxis,
           data: labels
         }
       ]}
@@ -3499,7 +3461,7 @@ function ParetoMetricChart({
         {
           id: 'pareto-categories',
           scaleType: 'band',
-          height: 28,
+          ...verticalXAxis,
           data: labels
         }
       ]}
@@ -3521,31 +3483,23 @@ function ParetoMetricChart({
 
 function ChartTypeToggle(props) {
   return (
-    <ChartTypeToggleWithFilter
+    <ChartTypeToggleWithGrouping
       {...props}
     />
   );
 }
 
-function ChartTypeToggleWithFilter({
+function ChartTypeToggleWithGrouping({
   value,
   onChange,
   showLine = true,
   showBar = true,
-  alwaysGridToggle = false,
-  supportsFilter = false,
   supportsPalette = false,
   supportsPareto = false,
-  filterToggleAriaLabel = 'Filter chart',
-  filterFieldValue = '',
-  filterFieldOptions = [],
-  filterFieldAriaLabel = 'Filter field',
-  onFilterFieldChange = null,
-  filterValue = [],
-  filterValueOptions = [],
-  filterValueAllLabel = 'All',
-  filterValueAriaLabel = 'Filter value',
-  onFilterValueChange = null,
+  paretoGroupFieldValue = '',
+  paretoGroupFieldOptions = [],
+  paretoGroupFieldAriaLabel = 'Pareto group field',
+  onParetoGroupFieldChange = null,
   paletteToggleAriaLabel = 'Palette chart',
   paletteGroupFieldValue = '',
   paletteGroupFieldOptions = [],
@@ -3557,13 +3511,11 @@ function ChartTypeToggleWithFilter({
   onPaletteColorFieldChange = null
 }) {
   const isPaletteMode = supportsPalette && value === 'palette';
-  const isExpandedFilterMode = supportsFilter || isPaletteMode;
-  const useGridToggleGroup = alwaysGridToggle || isExpandedFilterMode;
-  const availableFilterValues = useMemo(() => includeSelectedFilterOptions(filterValueOptions, filterValue),
-    [filterValueOptions, filterValue]);
-  const activeFilterFieldLabel =
-    filterFieldOptions.find((option) => option.value === filterFieldValue)?.label ??
-    filterFieldOptions[0]?.label ??
+  const isParetoMode = supportsPareto && value === 'pareto';
+  const hasCustomization = isPaletteMode || isParetoMode;
+  const activeParetoGroupFieldLabel =
+    paretoGroupFieldOptions.find((option) => option.value === paretoGroupFieldValue)?.label ??
+    paretoGroupFieldOptions[0]?.label ??
     'Field';
   const activePaletteGroupLabel =
     paletteGroupFieldOptions.find((option) => option.value === paletteGroupFieldValue)?.label ??
@@ -3576,7 +3528,7 @@ function ChartTypeToggleWithFilter({
 
   return (
     <div
-      className={`chart-type-toggle-bar${isExpandedFilterMode ? ' chart-type-toggle-bar-with-filter' : ''}`}
+      className={`chart-type-toggle-bar${hasCustomization ? ' chart-type-toggle-bar-with-filter' : ''}`}
     >
       <ToggleButtonGroup
         value={value}
@@ -3587,7 +3539,7 @@ function ChartTypeToggleWithFilter({
             onChange(nextVariant);
           }
         }}
-        sx={useGridToggleGroup ? [chartTypeToggleGroupSx, chartTypeToggleGroupFilterSx] : chartTypeToggleGroupSx}
+        sx={chartTypeToggleGroupSx}
         aria-label="Chart type"
       >
         {showLine && (
@@ -3616,76 +3568,31 @@ function ChartTypeToggleWithFilter({
         )}
       </ToggleButtonGroup>
 
-      {(supportsFilter || supportsPalette) && (
+      {(supportsPalette || supportsPareto) && (
         <div
-          className={`chart-type-inline-filter${isExpandedFilterMode ? ' chart-type-inline-filter-visible' : ''}${isPaletteMode ? ' chart-type-inline-filter-palette' : ''}`}
+          className={`chart-type-inline-filter${hasCustomization ? ' chart-type-inline-filter-visible' : ''}${isPaletteMode ? ' chart-type-inline-filter-palette' : ''}`}
         >
-          {supportsFilter && (
-            <FormControl fullWidth size="small" sx={inlineChartFilterSelectStyles}>
-              <Select
-                value={filterFieldValue}
-                onChange={(event) => {
-                  onFilterFieldChange?.(event.target.value);
-                }}
-                renderValue={() => activeFilterFieldLabel}
-                MenuProps={selectMenuProps}
-                inputProps={{ 'aria-label': filterFieldAriaLabel }}
-              >
-                {filterFieldOptions.map((option) => (
-                  <MenuItem key={option.value} value={option.value}>
-                    {option.label}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          )}
-
-          {supportsFilter && (
-            <Autocomplete
-              multiple
-              disableCloseOnSelect
-              options={availableFilterValues}
-              value={filterValue}
-              onChange={(_event, nextValues) => {
-                onFilterValueChange?.(nextValues);
-              }}
-              renderValue={(selectedValues) => (
-                <span className="chart-filter-value-summary">
-                  {selectedValues.length === 1
-                    ? selectedValues[0]
-                    : `${selectedValues.length} selected`}
-                </span>
-              )}
-              renderOption={(optionProps, option, { selected }) => {
-                const { key, ...remainingOptionProps } = optionProps;
-
-                return (
-                  <li key={key} {...remainingOptionProps}>
-                    <Checkbox
-                      checked={selected}
-                      size="small"
-                      disableRipple
-                      sx={autocompleteOptionCheckboxSx}
-                    />
-                    {option}
-                  </li>
-                );
-              }}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  placeholder={filterValue.length === 0 ? filterValueAllLabel : ''}
-                  inputProps={{
-                    ...params.inputProps,
-                    'aria-label': filterValueAriaLabel
+          {isParetoMode && (
+            <div className="chart-type-inline-field">
+              <span className="chart-type-inline-field-label">Group by</span>
+              <FormControl fullWidth size="small" sx={inlineChartFilterSelectStyles}>
+                <Select
+                  value={paretoGroupFieldValue}
+                  onChange={(event) => {
+                    onParetoGroupFieldChange?.(event.target.value);
                   }}
-                />
-              )}
-              slotProps={{
-                paper: selectMenuProps.PaperProps
-              }}
-              sx={inlineChartFilterAutocompleteStyles}
-            />
+                  renderValue={() => activeParetoGroupFieldLabel}
+                  MenuProps={selectMenuProps}
+                  inputProps={{ 'aria-label': paretoGroupFieldAriaLabel }}
+                >
+                  {paretoGroupFieldOptions.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      {option.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </div>
           )}
 
           {isPaletteMode && (
@@ -4642,52 +4549,42 @@ function buildDashboardPresetState({
   chartVariants,
   controllableCostsViewMode,
   selectedControllableChartFilterField,
-  selectedControllableChartFilterValue,
   selectedControllablePaletteGroupField,
   selectedControllablePaletteColorField,
   controllableCostsNewViewMode,
   selectedControllableNewChartFilterField,
-  selectedControllableNewChartFilterValue,
   selectedControllableNewPaletteGroupField,
   selectedControllableNewPaletteColorField,
   controllableCostsHanaViewMode,
   selectedControllableHanaChartFilterField,
-  selectedControllableHanaChartFilterValue,
   selectedControllableHanaPaletteGroupField,
   selectedControllableHanaPaletteColorField,
   sifViewMode,
   selectedSifChartFilterField,
-  selectedSifChartFilterValue,
   selectedSifPaletteGroupField,
   selectedSifPaletteColorField,
   potentialSifViewMode,
   selectedPotentialSifChartFilterField,
-  selectedPotentialSifChartFilterValue,
   selectedPotentialSifPaletteGroupField,
   selectedPotentialSifPaletteColorField,
   nmfrViewMode,
   selectedNmfrChartFilterField,
-  selectedNmfrChartFilterValue,
   selectedNmfrPaletteGroupField,
   selectedNmfrPaletteColorField,
   otdViewMode,
   selectedOtdChartFilterField,
-  selectedOtdChartFilterValue,
   selectedOtdPaletteGroupField,
   selectedOtdPaletteColorField,
   laborViewMode,
   selectedLaborChartFilterField,
-  selectedLaborChartFilterValue,
   selectedLaborPaletteGroupField,
   selectedLaborPaletteColorField,
   laborNewViewMode,
   selectedLaborNewChartFilterField,
-  selectedLaborNewChartFilterValue,
   selectedLaborNewPaletteGroupField,
   selectedLaborNewPaletteColorField,
   laborHanaViewMode,
   selectedLaborHanaChartFilterField,
-  selectedLaborHanaChartFilterValue,
   selectedLaborHanaPaletteGroupField,
   selectedLaborHanaPaletteColorField,
   hasCustomizedDateRange,
@@ -4710,70 +4607,60 @@ function buildDashboardPresetState({
     controllableCosts: {
       viewMode: controllableCostsViewMode,
       filterField: selectedControllableChartFilterField,
-      filterValue: selectedControllableChartFilterValue,
       paletteGroupField: selectedControllablePaletteGroupField,
       paletteColorField: selectedControllablePaletteColorField
     },
     controllableCostsNew: {
       viewMode: controllableCostsNewViewMode,
       filterField: selectedControllableNewChartFilterField,
-      filterValue: selectedControllableNewChartFilterValue,
       paletteGroupField: selectedControllableNewPaletteGroupField,
       paletteColorField: selectedControllableNewPaletteColorField
     },
     controllableCostsHana: {
       viewMode: controllableCostsHanaViewMode,
       filterField: selectedControllableHanaChartFilterField,
-      filterValue: selectedControllableHanaChartFilterValue,
       paletteGroupField: selectedControllableHanaPaletteGroupField,
       paletteColorField: selectedControllableHanaPaletteColorField
     },
     sif: {
       viewMode: sifViewMode,
       filterField: selectedSifChartFilterField,
-      filterValue: selectedSifChartFilterValue,
       paletteGroupField: selectedSifPaletteGroupField,
       paletteColorField: selectedSifPaletteColorField
     },
     potentialSif: {
       viewMode: potentialSifViewMode,
       filterField: selectedPotentialSifChartFilterField,
-      filterValue: selectedPotentialSifChartFilterValue,
       paletteGroupField: selectedPotentialSifPaletteGroupField,
       paletteColorField: selectedPotentialSifPaletteColorField
     },
     nmfr: {
       viewMode: nmfrViewMode,
       filterField: selectedNmfrChartFilterField,
-      filterValue: selectedNmfrChartFilterValue,
       paletteGroupField: selectedNmfrPaletteGroupField,
       paletteColorField: selectedNmfrPaletteColorField
     },
     otd: {
       viewMode: otdViewMode,
       filterField: selectedOtdChartFilterField,
-      filterValue: selectedOtdChartFilterValue,
       paletteGroupField: selectedOtdPaletteGroupField,
       paletteColorField: selectedOtdPaletteColorField
     },
     labor: {
       viewMode: laborViewMode,
       filterField: selectedLaborChartFilterField,
-      filterValue: selectedLaborChartFilterValue,
       paletteGroupField: selectedLaborPaletteGroupField,
       paletteColorField: selectedLaborPaletteColorField
     },
     laborNew: {
       viewMode: laborNewViewMode,
       filterField: selectedLaborNewChartFilterField,
-      filterValue: selectedLaborNewChartFilterValue,
       paletteGroupField: selectedLaborNewPaletteGroupField,
       paletteColorField: selectedLaborNewPaletteColorField
     },
     laborHana: {
       viewMode: laborHanaViewMode,
       filterField: selectedLaborHanaChartFilterField,
-      filterValue: selectedLaborHanaChartFilterValue,
       paletteGroupField: selectedLaborHanaPaletteGroupField,
       paletteColorField: selectedLaborHanaPaletteColorField
     }
@@ -5198,7 +5085,6 @@ export default function App() {
   const [customerEscapesState, setCustomerEscapesState] = useState({ rows: [], loading: true, error: '' });
   const [customerEscapesViewMode, setCustomerEscapesViewMode] = useState('monthly');
   const [customerEscapesFilterField, setCustomerEscapesFilterField] = useState('facility');
-  const [customerEscapesFilterValues, setCustomerEscapesFilterValues] = useState([]);
   const [customerEscapesPaletteGroupField, setCustomerEscapesPaletteGroupField] = useState('facility');
   const [customerEscapesPaletteColorField, setCustomerEscapesPaletteColorField] = useState('defect_type');
   const [otdState, setOtdState] = useState({
@@ -5227,8 +5113,6 @@ export default function App() {
     source: ''
   });
   const [selectedControllableChartFilterField, setSelectedControllableChartFilterField] = useState('address');
-  const [selectedControllableChartFilterValue, setSelectedControllableChartFilterValue] =
-    useState([]);
   const [selectedControllablePaletteGroupField, setSelectedControllablePaletteGroupField] =
     useState('address');
   const [selectedControllablePaletteColorField, setSelectedControllablePaletteColorField] =
@@ -5236,8 +5120,6 @@ export default function App() {
   const [controllableCostsViewMode, setControllableCostsViewMode] = useState('quarterly');
   const [selectedControllableNewChartFilterField, setSelectedControllableNewChartFilterField] =
     useState('facility');
-  const [selectedControllableNewChartFilterValue, setSelectedControllableNewChartFilterValue] =
-    useState([]);
   const [selectedControllableNewPaletteGroupField, setSelectedControllableNewPaletteGroupField] =
     useState('facility');
   const [selectedControllableNewPaletteColorField, setSelectedControllableNewPaletteColorField] =
@@ -5245,8 +5127,6 @@ export default function App() {
   const [controllableCostsNewViewMode, setControllableCostsNewViewMode] = useState('monthly');
   const [selectedControllableHanaChartFilterField, setSelectedControllableHanaChartFilterField] =
     useState('facility');
-  const [selectedControllableHanaChartFilterValue, setSelectedControllableHanaChartFilterValue] =
-    useState([]);
   const [selectedControllableHanaPaletteGroupField, setSelectedControllableHanaPaletteGroupField] =
     useState('facility');
   const [selectedControllableHanaPaletteColorField, setSelectedControllableHanaPaletteColorField] =
@@ -5256,46 +5136,36 @@ export default function App() {
   const [potentialSifViewMode, setPotentialSifViewMode] = useState('monthly');
   const [nmfrViewMode, setNmfrViewMode] = useState('monthly');
   const [selectedSifChartFilterField, setSelectedSifChartFilterField] = useState('site');
-  const [selectedSifChartFilterValue, setSelectedSifChartFilterValue] = useState([]);
   const [selectedSifPaletteGroupField, setSelectedSifPaletteGroupField] = useState('site');
   const [selectedSifPaletteColorField, setSelectedSifPaletteColorField] = useState('division');
   const [selectedPotentialSifChartFilterField, setSelectedPotentialSifChartFilterField] =
     useState('site');
-  const [selectedPotentialSifChartFilterValue, setSelectedPotentialSifChartFilterValue] =
-    useState([]);
   const [selectedPotentialSifPaletteGroupField, setSelectedPotentialSifPaletteGroupField] =
     useState('site');
   const [selectedPotentialSifPaletteColorField, setSelectedPotentialSifPaletteColorField] =
     useState('division');
   const [selectedNmfrChartFilterField, setSelectedNmfrChartFilterField] = useState('site');
-  const [selectedNmfrChartFilterValue, setSelectedNmfrChartFilterValue] = useState([]);
   const [selectedNmfrPaletteGroupField, setSelectedNmfrPaletteGroupField] = useState('site');
   const [selectedNmfrPaletteColorField, setSelectedNmfrPaletteColorField] = useState('division');
   const [selectedOtdChartFilterField, setSelectedOtdChartFilterField] = useState('site');
-  const [selectedOtdChartFilterValue, setSelectedOtdChartFilterValue] = useState([]);
   const [selectedOtdPaletteGroupField, setSelectedOtdPaletteGroupField] = useState('site');
   const [selectedOtdPaletteColorField, setSelectedOtdPaletteColorField] = useState(
     OTD_PALETTE_FIELDS[1].value
   );
   const [otdViewMode, setOtdViewMode] = useState('monthly');
   const [selectedLaborChartFilterField, setSelectedLaborChartFilterField] = useState('forecasted_cc');
-  const [selectedLaborChartFilterValue, setSelectedLaborChartFilterValue] =
-    useState([]);
   const [selectedLaborPaletteGroupField, setSelectedLaborPaletteGroupField] = useState('forecasted_cc');
   const [selectedLaborPaletteColorField, setSelectedLaborPaletteColorField] = useState(
     LABOR_PALETTE_FIELDS[1].value
   );
   const [laborViewMode, setLaborViewMode] = useState('monthly');
   const [selectedLaborNewChartFilterField, setSelectedLaborNewChartFilterField] = useState('facility');
-  const [selectedLaborNewChartFilterValue, setSelectedLaborNewChartFilterValue] = useState([]);
   const [selectedLaborNewPaletteGroupField, setSelectedLaborNewPaletteGroupField] = useState('facility');
   const [selectedLaborNewPaletteColorField, setSelectedLaborNewPaletteColorField] = useState(
     LABOR_NEW_PALETTE_FIELDS[1].value
   );
   const [laborNewViewMode, setLaborNewViewMode] = useState('monthly');
   const [selectedLaborHanaChartFilterField, setSelectedLaborHanaChartFilterField] = useState('forecasted_cc');
-  const [selectedLaborHanaChartFilterValue, setSelectedLaborHanaChartFilterValue] =
-    useState([]);
   const [selectedLaborHanaPaletteGroupField, setSelectedLaborHanaPaletteGroupField] = useState('forecasted_cc');
   const [selectedLaborHanaPaletteColorField, setSelectedLaborHanaPaletteColorField] = useState(
     LABOR_HANA_PALETTE_FIELDS[1].value
@@ -5303,7 +5173,7 @@ export default function App() {
   const [laborHanaViewMode, setLaborHanaViewMode] = useState('monthly');
   const [selectedCardGroup, setSelectedCardGroup] = useState('all');
   const [globalFilters, setGlobalFilters] = useState(createEmptyGlobalFilters);
-  const [isGlobalFiltersOpen, setIsGlobalFiltersOpen] = useState(false);
+  const [isGlobalFiltersOpen, setIsGlobalFiltersOpen] = useState(true);
   const [isUtilityPanelOpen, setIsUtilityPanelOpen] = useState(false);
   const [chartVariants, setChartVariants] = useState(DEFAULT_CHART_VARIANTS);
   const [selectedDateRangeIndices, setSelectedDateRangeIndices] = useState([0, 0]);
@@ -6070,13 +5940,7 @@ export default function App() {
     'controllableCosts',
     activeGlobalFilters
   );
-  const controllableChartFilterValueOptions = getFilterOptions(
-    unprocessedControllableCostsBaseRows,
-    activeControllableChartFilterField.value
-  );
-  const unprocessedControllableCostsRows = useChartFilterRows(
-    unprocessedControllableCostsBaseRows, activeControllableChartFilterField.value, selectedControllableChartFilterValue
-  );
+  const unprocessedControllableCostsRows = unprocessedControllableCostsBaseRows;
   const {
     filteredRows: filteredControllableCostsRows,
     dateRange: controllableCostsDateRange,
@@ -6171,13 +6035,7 @@ export default function App() {
   ),
     [controllableCostsNewState.rows, activeGlobalFilters]
   );
-  const controllableNewChartFilterValueOptions = useMemo(
-    () => getFilterOptions(getSelectableRows(unprocessedControllableCostsNewBaseRows, 'controllableCostsNew', selectedDateRange), activeControllableNewChartFilterField.value),
-    [unprocessedControllableCostsNewBaseRows, activeControllableNewChartFilterField.value, selectedDateRange]
-  );
-  const unprocessedControllableCostsNewRows = useChartFilterRows(
-    unprocessedControllableCostsNewBaseRows, activeControllableNewChartFilterField.value, selectedControllableNewChartFilterValue
-  );
+  const unprocessedControllableCostsNewRows = unprocessedControllableCostsNewBaseRows;
   const {
     filteredRows: filteredControllableCostsNewRows,
     dateRange: controllableCostsNewDateRange,
@@ -6288,16 +6146,7 @@ export default function App() {
   ),
     [controllableCostsHanaState.rows, activeGlobalFilters]
   );
-  const controllableHanaChartFilterValueOptions = useMemo(
-    () => getFilterOptions(
-    unprocessedControllableCostsHanaBaseRows,
-    activeControllableHanaChartFilterField.value
-  ),
-    [unprocessedControllableCostsHanaBaseRows, activeControllableHanaChartFilterField.value]
-  );
-  const unprocessedControllableCostsHanaRows = useChartFilterRows(
-    unprocessedControllableCostsHanaBaseRows, activeControllableHanaChartFilterField.value, selectedControllableHanaChartFilterValue
-  );
+  const unprocessedControllableCostsHanaRows = unprocessedControllableCostsHanaBaseRows;
   const {
     filteredRows: filteredControllableCostsHanaRows,
     dateRange: controllableCostsHanaDateRange,
@@ -6407,13 +6256,7 @@ export default function App() {
   ),
     [sifState.rows, activeGlobalFilters]
   );
-  const sifChartFilterValueOptions = useMemo(
-    () => getFilterOptions(getSelectableRows(unprocessedSifBaseRows, 'sif', selectedDateRange), activeSifChartFilterField.value),
-    [unprocessedSifBaseRows, activeSifChartFilterField.value, selectedDateRange]
-  );
-  const filteredSifRows = useChartFilterRows(
-    unprocessedSifBaseRows, activeSifChartFilterField.value, selectedSifChartFilterValue
-  );
+  const filteredSifRows = unprocessedSifBaseRows;
   const globallyFilteredSifRows = filteredSifRows.filter((row) =>
     isStampWithinDateRange(getIncidentRowStamp(row), selectedDateRange, CURRENT_MONTH_STAMP)
   );
@@ -6502,13 +6345,7 @@ export default function App() {
   ),
     [potentialSifState.rows, activeGlobalFilters]
   );
-  const potentialSifChartFilterValueOptions = useMemo(
-    () => getFilterOptions(getSelectableRows(unprocessedPotentialSifBaseRows, 'potentialSif', selectedDateRange), activePotentialSifChartFilterField.value),
-    [unprocessedPotentialSifBaseRows, activePotentialSifChartFilterField.value, selectedDateRange]
-  );
-  const filteredPotentialSifRows = useChartFilterRows(
-    unprocessedPotentialSifBaseRows, activePotentialSifChartFilterField.value, selectedPotentialSifChartFilterValue
-  );
+  const filteredPotentialSifRows = unprocessedPotentialSifBaseRows;
   const globallyFilteredPotentialSifRows = filteredPotentialSifRows.filter((row) =>
     isStampWithinDateRange(getIncidentRowStamp(row), selectedDateRange, CURRENT_MONTH_STAMP)
   );
@@ -6597,13 +6434,7 @@ export default function App() {
   ),
     [nmfrState.rows, activeGlobalFilters]
   );
-  const nmfrChartFilterValueOptions = useMemo(
-    () => getFilterOptions(getSelectableRows(unprocessedNmfrBaseRows, 'nmfr', selectedDateRange), activeNmfrChartFilterField.value),
-    [unprocessedNmfrBaseRows, activeNmfrChartFilterField.value, selectedDateRange]
-  );
-  const filteredNmfrRows = useChartFilterRows(
-    unprocessedNmfrBaseRows, activeNmfrChartFilterField.value, selectedNmfrChartFilterValue
-  );
+  const filteredNmfrRows = unprocessedNmfrBaseRows;
   const globallyFilteredNmfrRows = filteredNmfrRows.filter((row) =>
     isStampWithinDateRange(getIncidentRowStamp(row), selectedDateRange, CURRENT_MONTH_STAMP)
   );
@@ -6701,13 +6532,7 @@ export default function App() {
   ),
     [otdState.rows, activeGlobalFilters]
   );
-  const otdChartFilterValueOptions = useMemo(
-    () => getFilterOptions(getSelectableRows(unprocessedOtdBaseRows, 'otd', selectedDateRange), activeOtdChartFilterField.value),
-    [unprocessedOtdBaseRows, activeOtdChartFilterField.value, selectedDateRange]
-  );
-  const unprocessedOtdRows = useChartFilterRows(
-    unprocessedOtdBaseRows, activeOtdChartFilterField.value, selectedOtdChartFilterValue
-  );
+  const unprocessedOtdRows = unprocessedOtdBaseRows;
   const {
     filteredRows: filteredOtdRows,
     dateRange: otdDateRange,
@@ -6856,13 +6681,7 @@ export default function App() {
     'labor',
     activeGlobalFilters
   );
-  const laborChartFilterValueOptions = getFilterOptions(
-    unprocessedLaborBaseRows,
-    activeLaborChartFilterField.value
-  );
-  const unprocessedLaborRows = useChartFilterRows(
-    unprocessedLaborBaseRows, activeLaborChartFilterField.value, selectedLaborChartFilterValue
-  );
+  const unprocessedLaborRows = unprocessedLaborBaseRows;
   const {
     filteredRows: filteredLaborRows,
     dateRange: laborDateRange,
@@ -6967,13 +6786,7 @@ export default function App() {
   ),
     [laborNewState.rows, activeGlobalFilters]
   );
-  const laborNewChartFilterValueOptions = useMemo(
-    () => getFilterOptions(getSelectableRows(unprocessedLaborNewBaseRows, 'laborNew', selectedDateRange), activeLaborNewChartFilterField.value),
-    [unprocessedLaborNewBaseRows, activeLaborNewChartFilterField.value, selectedDateRange]
-  );
-  const unprocessedLaborNewRows = useChartFilterRows(
-    unprocessedLaborNewBaseRows, activeLaborNewChartFilterField.value, selectedLaborNewChartFilterValue
-  );
+  const unprocessedLaborNewRows = unprocessedLaborNewBaseRows;
   const {
     filteredRows: filteredLaborNewRows,
     dateRange: laborNewDateRange,
@@ -7087,13 +6900,7 @@ export default function App() {
     'laborHana',
     activeGlobalFilters
   );
-  const laborHanaChartFilterValueOptions = getFilterOptions(
-    unprocessedLaborHanaBaseRows,
-    activeLaborHanaChartFilterField.value
-  );
-  const unprocessedLaborHanaRows = useChartFilterRows(
-    unprocessedLaborHanaBaseRows, activeLaborHanaChartFilterField.value, selectedLaborHanaChartFilterValue
-  );
+  const unprocessedLaborHanaRows = unprocessedLaborHanaBaseRows;
   const {
     filteredRows: filteredLaborHanaRows,
     dateRange: laborHanaDateRange,
@@ -7583,27 +7390,7 @@ export default function App() {
     { value: 'facility', label: 'Facility', allLabel: 'All facilities' },
     { value: 'defect_type', label: 'Defect Type', allLabel: 'All defect types' }
   ];
-  const customerEscapesFilterOptions = useMemo(() => {
-    if (customerEscapesFilterField === 'defect_type') return ['Software', 'Hardware', 'Documentation'];
-    const rows = customerEscapesFilterField === 'facility'
-      ? getCustomerEscapesEntries(unprocessedCustomerEscapesBaseRows, selectedDateRange)
-        .filter((entry) => entry.value > 0)
-      : getSelectableRows(unprocessedCustomerEscapesBaseRows, 'customerEscapes', selectedDateRange);
-    return getFilterOptions(rows, customerEscapesFilterField);
-  }, [unprocessedCustomerEscapesBaseRows, customerEscapesFilterField, selectedDateRange]);
-  const filteredCustomerEscapesRows = useMemo(() => {
-    if (!customerEscapesFilterValues.length) return unprocessedCustomerEscapesBaseRows;
-    const selected = new Set(customerEscapesFilterValues);
-    if (customerEscapesFilterField !== 'defect_type') {
-      return unprocessedCustomerEscapesBaseRows.filter((row) => selected.has(row[customerEscapesFilterField]));
-    }
-    return unprocessedCustomerEscapesBaseRows.map((row) => ({
-      ...row,
-      software_escapes: selected.has('Software') ? row.software_escapes : null,
-      hardware_escapes: selected.has('Hardware') ? row.hardware_escapes : null,
-      documentation_escapes: selected.has('Documentation') ? row.documentation_escapes : null
-    }));
-  }, [unprocessedCustomerEscapesBaseRows, customerEscapesFilterField, customerEscapesFilterValues]);
+  const filteredCustomerEscapesRows = unprocessedCustomerEscapesBaseRows;
   function summarizeCustomerEscapes(rows) {
     const months = new Map();
     rows.forEach((row) => {
@@ -7875,9 +7662,6 @@ export default function App() {
       setSelectedSifChartFilterField(presetState.sif.filterField);
     }
 
-    setSelectedSifChartFilterValue(
-      coerceFilterValues(presetState.sif?.filterValue)
-    );
 
     if (
       SAFETY_PALETTE_FIELDS.some((option) => option.value === presetState.sif?.paletteGroupField)
@@ -7903,9 +7687,6 @@ export default function App() {
       setSelectedPotentialSifChartFilterField(presetState.potentialSif.filterField);
     }
 
-    setSelectedPotentialSifChartFilterValue(
-      coerceFilterValues(presetState.potentialSif?.filterValue)
-    );
 
     if (
       SAFETY_PALETTE_FIELDS.some(
@@ -7933,9 +7714,6 @@ export default function App() {
       setSelectedNmfrChartFilterField(presetState.nmfr.filterField);
     }
 
-    setSelectedNmfrChartFilterValue(
-      coerceFilterValues(presetState.nmfr?.filterValue)
-    );
 
     if (
       SAFETY_PALETTE_FIELDS.some((option) => option.value === presetState.nmfr?.paletteGroupField)
@@ -7973,9 +7751,6 @@ export default function App() {
       setSelectedControllableChartFilterField(presetState.controllableCosts.filterField);
     }
 
-    setSelectedControllableChartFilterValue(
-      coerceFilterValues(presetState.controllableCosts?.filterValue)
-    );
 
     if (
       CONTROLLABLE_PALETTE_FIELDS.some(
@@ -8007,9 +7782,6 @@ export default function App() {
       );
     }
 
-    setSelectedControllableNewChartFilterValue(
-      coerceFilterValues(presetState.controllableCostsNew?.filterValue)
-    );
 
     if (
       CONTROLLABLE_NEW_PALETTE_FIELDS.some(
@@ -8041,9 +7813,6 @@ export default function App() {
       );
     }
 
-    setSelectedControllableHanaChartFilterValue(
-      coerceFilterValues(presetState.controllableCostsHana?.filterValue)
-    );
 
     if (
       CONTROLLABLE_HANA_PALETTE_FIELDS.some(
@@ -8071,9 +7840,6 @@ export default function App() {
       setSelectedOtdChartFilterField(presetState.otd.filterField);
     }
 
-    setSelectedOtdChartFilterValue(
-      coerceFilterValues(presetState.otd?.filterValue)
-    );
 
     if (
       OTD_PALETTE_FIELDS.some((option) => option.value === presetState.otd?.paletteGroupField)
@@ -8093,9 +7859,6 @@ export default function App() {
       setSelectedLaborChartFilterField(presetState.labor.filterField);
     }
 
-    setSelectedLaborChartFilterValue(
-      coerceFilterValues(presetState.labor?.filterValue)
-    );
 
     if (
       LABOR_PALETTE_FIELDS.some((option) => option.value === presetState.labor?.paletteGroupField)
@@ -8117,9 +7880,6 @@ export default function App() {
       setSelectedLaborNewChartFilterField(presetState.laborNew.filterField);
     }
 
-    setSelectedLaborNewChartFilterValue(
-      coerceFilterValues(presetState.laborNew?.filterValue)
-    );
 
     if (
       LABOR_NEW_PALETTE_FIELDS.some(
@@ -8145,9 +7905,6 @@ export default function App() {
       setSelectedLaborHanaChartFilterField(presetState.laborHana.filterField);
     }
 
-    setSelectedLaborHanaChartFilterValue(
-      coerceFilterValues(presetState.laborHana?.filterValue)
-    );
 
     if (
       LABOR_HANA_PALETTE_FIELDS.some(
@@ -8277,52 +8034,42 @@ export default function App() {
         chartVariants,
         controllableCostsViewMode,
         selectedControllableChartFilterField,
-        selectedControllableChartFilterValue,
         selectedControllablePaletteGroupField,
         selectedControllablePaletteColorField,
         controllableCostsNewViewMode,
         selectedControllableNewChartFilterField,
-        selectedControllableNewChartFilterValue,
         selectedControllableNewPaletteGroupField,
         selectedControllableNewPaletteColorField,
         controllableCostsHanaViewMode,
         selectedControllableHanaChartFilterField,
-        selectedControllableHanaChartFilterValue,
         selectedControllableHanaPaletteGroupField,
         selectedControllableHanaPaletteColorField,
         sifViewMode,
         selectedSifChartFilterField,
-        selectedSifChartFilterValue,
         selectedSifPaletteGroupField,
         selectedSifPaletteColorField,
         potentialSifViewMode,
         selectedPotentialSifChartFilterField,
-        selectedPotentialSifChartFilterValue,
         selectedPotentialSifPaletteGroupField,
         selectedPotentialSifPaletteColorField,
         nmfrViewMode,
         selectedNmfrChartFilterField,
-        selectedNmfrChartFilterValue,
         selectedNmfrPaletteGroupField,
         selectedNmfrPaletteColorField,
         otdViewMode,
         selectedOtdChartFilterField,
-        selectedOtdChartFilterValue,
         selectedOtdPaletteGroupField,
         selectedOtdPaletteColorField,
         laborViewMode,
         selectedLaborChartFilterField,
-        selectedLaborChartFilterValue,
         selectedLaborPaletteGroupField,
         selectedLaborPaletteColorField,
         laborNewViewMode,
         selectedLaborNewChartFilterField,
-        selectedLaborNewChartFilterValue,
         selectedLaborNewPaletteGroupField,
         selectedLaborNewPaletteColorField,
         laborHanaViewMode,
         selectedLaborHanaChartFilterField,
-        selectedLaborHanaChartFilterValue,
         selectedLaborHanaPaletteGroupField,
         selectedLaborHanaPaletteColorField,
         hasCustomizedDateRange,
@@ -8524,7 +8271,6 @@ export default function App() {
                     aria-controls="dashboard-utility-controls"
                     onClick={() => {
                       setIsUtilityPanelOpen((currentValue) => !currentValue);
-                      setIsGlobalFiltersOpen(false);
                     }}
                   >
                     <FontAwesomeIcon icon={faEllipsis} className="toolbar-button-icon" />
@@ -8612,18 +8358,9 @@ export default function App() {
 
             {isGlobalFiltersOpen && (
               <>
-                <button
-                  type="button"
-                  className="global-filter-backdrop"
-                  aria-label="Close global filters"
-                  onClick={() => {
-                    setIsGlobalFiltersOpen(false);
-                  }}
-                />
                 <section
                   id="global-filter-tray"
                   className="global-filter-tray"
-                  role="dialog"
                   aria-labelledby="global-filter-tray-title"
                 >
                   <div className="global-filter-tray-heading">
@@ -8933,24 +8670,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.controllableCosts}
                           onChange={(nextVariant) => changeChartVariant('controllableCosts', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="Controllable costs time series"
-                          filterFieldValue={activeControllableChartFilterField.value}
-                          filterFieldOptions={CONTROLLABLE_CHART_FILTER_FIELDS}
+                          paretoGroupFieldValue={activeControllableChartFilterField.value}
+                          paretoGroupFieldOptions={CONTROLLABLE_CHART_FILTER_FIELDS}
 
-                          filterFieldAriaLabel="Select controllable costs filter field"
-                          onFilterFieldChange={(nextField) => {
+                          paretoGroupFieldAriaLabel="Select controllable costs Pareto group field"
+                          onParetoGroupFieldChange={(nextField) => {
                             setSelectedControllableChartFilterField(nextField);
-                            setSelectedControllableChartFilterValue([]);
                           }}
-                          filterValue={selectedControllableChartFilterValue}
-                          filterValueOptions={controllableChartFilterValueOptions}
-                          filterValueAllLabel={activeControllableChartFilterField.allLabel}
-                          filterValueAriaLabel="Select controllable costs filter value"
-                          onFilterValueChange={setSelectedControllableChartFilterValue}
                           paletteToggleAriaLabel="Controllable costs grouped palette chart"
                           paletteGroupFieldValue={activeControllablePaletteGroupField.value}
                           paletteGroupFieldOptions={controllablePaletteGroupFieldOptions}
@@ -9147,24 +8875,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.controllableCostsNew}
                           onChange={(nextVariant) => changeChartVariant('controllableCostsNew', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="Controllable costs time series"
-                          filterFieldValue={activeControllableNewChartFilterField.value}
-                          filterFieldOptions={CONTROLLABLE_NEW_CHART_FILTER_FIELDS}
+                          paretoGroupFieldValue={activeControllableNewChartFilterField.value}
+                          paretoGroupFieldOptions={CONTROLLABLE_NEW_CHART_FILTER_FIELDS}
 
-                          filterFieldAriaLabel="Select controllable costs filter field"
-                          onFilterFieldChange={(nextField) => {
+                          paretoGroupFieldAriaLabel="Select controllable costs Pareto group field"
+                          onParetoGroupFieldChange={(nextField) => {
                             setSelectedControllableNewChartFilterField(nextField);
-                            setSelectedControllableNewChartFilterValue([]);
                           }}
-                          filterValue={selectedControllableNewChartFilterValue}
-                          filterValueOptions={controllableNewChartFilterValueOptions}
-                          filterValueAllLabel={activeControllableNewChartFilterField.allLabel}
-                          filterValueAriaLabel="Select controllable costs filter value"
-                          onFilterValueChange={setSelectedControllableNewChartFilterValue}
                           paletteToggleAriaLabel="Controllable costs grouped palette chart"
                           paletteGroupFieldValue={activeControllableNewPaletteGroupField.value}
                           paletteGroupFieldOptions={controllableNewPaletteGroupFieldOptions}
@@ -9359,24 +9078,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.controllableCostsHana}
                           onChange={(nextVariant) => changeChartVariant('controllableCostsHana', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="Databricks costs time series"
-                          filterFieldValue={activeControllableHanaChartFilterField.value}
-                          filterFieldOptions={CONTROLLABLE_HANA_CHART_FILTER_FIELDS}
+                          paretoGroupFieldValue={activeControllableHanaChartFilterField.value}
+                          paretoGroupFieldOptions={CONTROLLABLE_HANA_CHART_FILTER_FIELDS}
 
-                          filterFieldAriaLabel="Select Databricks costs filter field"
-                          onFilterFieldChange={(nextField) => {
+                          paretoGroupFieldAriaLabel="Select Databricks costs Pareto group field"
+                          onParetoGroupFieldChange={(nextField) => {
                             setSelectedControllableHanaChartFilterField(nextField);
-                            setSelectedControllableHanaChartFilterValue([]);
                           }}
-                          filterValue={selectedControllableHanaChartFilterValue}
-                          filterValueOptions={controllableHanaChartFilterValueOptions}
-                          filterValueAllLabel={activeControllableHanaChartFilterField.allLabel}
-                          filterValueAriaLabel="Select Databricks costs filter value"
-                          onFilterValueChange={setSelectedControllableHanaChartFilterValue}
                           paletteToggleAriaLabel="Databricks costs grouped palette chart"
                           paletteGroupFieldValue={activeControllableHanaPaletteGroupField.value}
                           paletteGroupFieldOptions={controllableHanaPaletteGroupFieldOptions}
@@ -9579,24 +9289,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.sif}
                           onChange={(nextVariant) => changeChartVariant('sif', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="SIF incidents filtered time series"
-                          filterFieldValue={activeSifChartFilterField.value}
-                          filterFieldOptions={SAFETY_CHART_FILTER_FIELDS}
+                          paretoGroupFieldValue={activeSifChartFilterField.value}
+                          paretoGroupFieldOptions={SAFETY_CHART_FILTER_FIELDS}
 
-                          filterFieldAriaLabel="Select SIF filter field"
-                          onFilterFieldChange={(nextField) => {
+                          paretoGroupFieldAriaLabel="Select SIF Pareto group field"
+                          onParetoGroupFieldChange={(nextField) => {
                             setSelectedSifChartFilterField(nextField);
-                            setSelectedSifChartFilterValue([]);
                           }}
-                          filterValue={selectedSifChartFilterValue}
-                          filterValueOptions={sifChartFilterValueOptions}
-                          filterValueAllLabel={activeSifChartFilterField.allLabel}
-                          filterValueAriaLabel="Select SIF filter value"
-                          onFilterValueChange={setSelectedSifChartFilterValue}
                           paletteToggleAriaLabel="SIF incidents grouped palette chart"
                           paletteGroupFieldValue={activeSifPaletteGroupField.value}
                           paletteGroupFieldOptions={sifPaletteGroupFieldOptions}
@@ -9775,24 +9476,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.potentialSif}
                           onChange={(nextVariant) => changeChartVariant('potentialSif', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="Potential SIF incidents filtered time series"
-                          filterFieldValue={activePotentialSifChartFilterField.value}
-                          filterFieldOptions={SAFETY_CHART_FILTER_FIELDS}
+                          paretoGroupFieldValue={activePotentialSifChartFilterField.value}
+                          paretoGroupFieldOptions={SAFETY_CHART_FILTER_FIELDS}
 
-                          filterFieldAriaLabel="Select potential SIF filter field"
-                          onFilterFieldChange={(nextField) => {
+                          paretoGroupFieldAriaLabel="Select potential SIF Pareto group field"
+                          onParetoGroupFieldChange={(nextField) => {
                             setSelectedPotentialSifChartFilterField(nextField);
-                            setSelectedPotentialSifChartFilterValue([]);
                           }}
-                          filterValue={selectedPotentialSifChartFilterValue}
-                          filterValueOptions={potentialSifChartFilterValueOptions}
-                          filterValueAllLabel={activePotentialSifChartFilterField.allLabel}
-                          filterValueAriaLabel="Select potential SIF filter value"
-                          onFilterValueChange={setSelectedPotentialSifChartFilterValue}
                           paletteToggleAriaLabel="Potential SIF incidents grouped palette chart"
                           paletteGroupFieldValue={activePotentialSifPaletteGroupField.value}
                           paletteGroupFieldOptions={potentialSifPaletteGroupFieldOptions}
@@ -9967,24 +9659,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.nmfr}
                           onChange={(nextVariant) => changeChartVariant('nmfr', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="Near miss frequency rate filtered time series"
-                          filterFieldValue={activeNmfrChartFilterField.value}
-                          filterFieldOptions={SAFETY_CHART_FILTER_FIELDS}
+                          paretoGroupFieldValue={activeNmfrChartFilterField.value}
+                          paretoGroupFieldOptions={SAFETY_CHART_FILTER_FIELDS}
 
-                          filterFieldAriaLabel="Select NMFR filter field"
-                          onFilterFieldChange={(nextField) => {
+                          paretoGroupFieldAriaLabel="Select NMFR Pareto group field"
+                          onParetoGroupFieldChange={(nextField) => {
                             setSelectedNmfrChartFilterField(nextField);
-                            setSelectedNmfrChartFilterValue([]);
                           }}
-                          filterValue={selectedNmfrChartFilterValue}
-                          filterValueOptions={nmfrChartFilterValueOptions}
-                          filterValueAllLabel={activeNmfrChartFilterField.allLabel}
-                          filterValueAriaLabel="Select NMFR filter value"
-                          onFilterValueChange={setSelectedNmfrChartFilterValue}
                           paletteToggleAriaLabel="Near miss frequency rate grouped palette chart"
                           paletteGroupFieldValue={activeNmfrPaletteGroupField.value}
                           paletteGroupFieldOptions={nmfrPaletteGroupFieldOptions}
@@ -10145,26 +9828,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.customerEscapes}
                           onChange={(nextVariant) => changeChartVariant('customerEscapes', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="Customer escapes time series"
-                          filterFieldValue={customerEscapesFilterField}
-                          filterFieldOptions={customerEscapesFilterFields}
+                          paretoGroupFieldValue={customerEscapesFilterField}
+                          paretoGroupFieldOptions={customerEscapesFilterFields}
 
-                          filterFieldAriaLabel="Select customer escapes filter field"
-                          onFilterFieldChange={(field) => {
+                          paretoGroupFieldAriaLabel="Select customer escapes Pareto group field"
+                          onParetoGroupFieldChange={(field) => {
                             setCustomerEscapesFilterField(field);
-                            setCustomerEscapesFilterValues([]);
                           }}
-                          filterValue={customerEscapesFilterValues}
-                          filterValueOptions={customerEscapesFilterOptions}
-                          filterValueAllLabel={customerEscapesFilterFields.find(
-                            (field) => field.value === customerEscapesFilterField
-                          )?.allLabel ?? 'All'}
-                          filterValueAriaLabel="Select customer escapes filter values"
-                          onFilterValueChange={setCustomerEscapesFilterValues}
                           paletteToggleAriaLabel="Customer escapes grouped color chart"
                           paletteGroupFieldValue={customerEscapesPaletteGroupField}
                           paletteGroupFieldOptions={customerEscapesPaletteGroupOptions}
@@ -10353,24 +10025,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.otd}
                           onChange={(nextVariant) => changeChartVariant('otd', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="OTD time series"
-                          filterFieldValue={activeOtdChartFilterField.value}
-                          filterFieldOptions={OTD_CHART_FILTER_FIELDS}
+                          paretoGroupFieldValue={activeOtdChartFilterField.value}
+                          paretoGroupFieldOptions={OTD_CHART_FILTER_FIELDS}
 
-                          filterFieldAriaLabel="Select OTD filter field"
-                          onFilterFieldChange={(nextField) => {
+                          paretoGroupFieldAriaLabel="Select OTD Pareto group field"
+                          onParetoGroupFieldChange={(nextField) => {
                             setSelectedOtdChartFilterField(nextField);
-                            setSelectedOtdChartFilterValue([]);
                           }}
-                          filterValue={selectedOtdChartFilterValue}
-                          filterValueOptions={otdChartFilterValueOptions}
-                          filterValueAllLabel={activeOtdChartFilterField.allLabel}
-                          filterValueAriaLabel="Select OTD filter value"
-                          onFilterValueChange={setSelectedOtdChartFilterValue}
                           paletteToggleAriaLabel="OTD grouped palette chart"
                           paletteGroupFieldValue={activeOtdPaletteGroupField.value}
                           paletteGroupFieldOptions={otdPaletteGroupFieldOptions}
@@ -10548,24 +10211,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.labor}
                           onChange={(nextVariant) => changeChartVariant('labor', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="Filter labor chart"
-                          filterFieldValue={activeLaborChartFilterField.value}
-                          filterFieldOptions={LABOR_CHART_FILTER_FIELDS}
+                          paretoGroupFieldValue={activeLaborChartFilterField.value}
+                          paretoGroupFieldOptions={LABOR_CHART_FILTER_FIELDS}
 
-                          filterFieldAriaLabel="Select labor filter field"
-                          onFilterFieldChange={(nextField) => {
+                          paretoGroupFieldAriaLabel="Select labor Pareto group field"
+                          onParetoGroupFieldChange={(nextField) => {
                             setSelectedLaborChartFilterField(nextField);
-                            setSelectedLaborChartFilterValue([]);
                           }}
-                          filterValue={selectedLaborChartFilterValue}
-                          filterValueOptions={laborChartFilterValueOptions}
-                          filterValueAllLabel={activeLaborChartFilterField.allLabel}
-                          filterValueAriaLabel="Select labor filter value"
-                          onFilterValueChange={setSelectedLaborChartFilterValue}
                           paletteToggleAriaLabel="Labor grouped palette chart"
                           paletteGroupFieldValue={activeLaborPaletteGroupField.value}
                           paletteGroupFieldOptions={laborPaletteGroupFieldOptions}
@@ -10748,24 +10402,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.laborNew}
                           onChange={(nextVariant) => changeChartVariant('laborNew', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="Filter labor utilization chart"
-                          filterFieldValue={activeLaborNewChartFilterField.value}
-                          filterFieldOptions={LABOR_NEW_CHART_FILTER_FIELDS}
+                          paretoGroupFieldValue={activeLaborNewChartFilterField.value}
+                          paretoGroupFieldOptions={LABOR_NEW_CHART_FILTER_FIELDS}
 
-                          filterFieldAriaLabel="Select labor filter field"
-                          onFilterFieldChange={(nextField) => {
+                          paretoGroupFieldAriaLabel="Select labor Pareto group field"
+                          onParetoGroupFieldChange={(nextField) => {
                             setSelectedLaborNewChartFilterField(nextField);
-                            setSelectedLaborNewChartFilterValue([]);
                           }}
-                          filterValue={selectedLaborNewChartFilterValue}
-                          filterValueOptions={laborNewChartFilterValueOptions}
-                          filterValueAllLabel={activeLaborNewChartFilterField.allLabel}
-                          filterValueAriaLabel="Select labor filter values"
-                          onFilterValueChange={setSelectedLaborNewChartFilterValue}
                           paletteToggleAriaLabel="Labor grouped palette chart"
                           paletteGroupFieldValue={activeLaborNewPaletteGroupField.value}
                           paletteGroupFieldOptions={laborNewPaletteGroupFieldOptions}
@@ -10962,24 +10607,15 @@ export default function App() {
                         <ChartTypeToggle
                           value={chartVariants.laborHana}
                           onChange={(nextVariant) => changeChartVariant('laborHana', nextVariant)}
-                          alwaysGridToggle
-                          supportsFilter
                           supportsPalette
                           supportsPareto
-                          filterToggleAriaLabel="Filter HANA labor chart"
-                          filterFieldValue={activeLaborHanaChartFilterField.value}
-                          filterFieldOptions={LABOR_HANA_CHART_FILTER_FIELDS}
+                          paretoGroupFieldValue={activeLaborHanaChartFilterField.value}
+                          paretoGroupFieldOptions={LABOR_HANA_CHART_FILTER_FIELDS}
 
-                          filterFieldAriaLabel="Select HANA labor filter field"
-                          onFilterFieldChange={(nextField) => {
+                          paretoGroupFieldAriaLabel="Select HANA labor Pareto group field"
+                          onParetoGroupFieldChange={(nextField) => {
                             setSelectedLaborHanaChartFilterField(nextField);
-                            setSelectedLaborHanaChartFilterValue([]);
                           }}
-                          filterValue={selectedLaborHanaChartFilterValue}
-                          filterValueOptions={laborHanaChartFilterValueOptions}
-                          filterValueAllLabel={activeLaborHanaChartFilterField.allLabel}
-                          filterValueAriaLabel="Select HANA labor filter value"
-                          onFilterValueChange={setSelectedLaborHanaChartFilterValue}
                           paletteToggleAriaLabel="HANA labor grouped palette chart"
                           paletteGroupFieldValue={activeLaborHanaPaletteGroupField.value}
                           paletteGroupFieldOptions={laborHanaPaletteGroupFieldOptions}
@@ -11117,75 +10753,6 @@ const inlineChartFilterSelectStyles = {
   },
   '& .MuiSvgIcon-root': {
     color: 'var(--input-text)',
-    fontSize: '0.95rem'
-  }
-};
-
-const autocompleteOptionCheckboxSx = {
-  p: 0.25,
-  mr: 0.6,
-  color: 'var(--text-secondary)',
-  '&.Mui-checked': {
-    color: 'var(--selected-bg)'
-  }
-};
-
-const inlineChartFilterAutocompleteStyles = {
-  width: '100%',
-  minWidth: 0,
-  '& .MuiOutlinedInput-root': {
-    minHeight: 32,
-    height: 32,
-    flexWrap: 'nowrap',
-    borderRadius: '999px',
-    padding: '0 50px 0 10px !important',
-    fontSize: '0.75rem',
-    color: 'var(--input-text)',
-    backgroundColor: 'var(--input-bg)'
-  },
-  '& .MuiAutocomplete-input': {
-    minWidth: '20px !important',
-    padding: '0 !important',
-    fontSize: '0.75rem',
-    fontWeight: 600,
-    color: 'var(--input-text)'
-  },
-  '& .MuiAutocomplete-input::placeholder': {
-    color: 'var(--input-text)',
-    opacity: 1
-  },
-  '& .chart-filter-value-summary': {
-    minWidth: 0,
-    maxWidth: '100%',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    flexShrink: 1,
-    fontWeight: 600,
-    color: 'var(--input-text)'
-  },
-  '& .MuiOutlinedInput-root.Mui-focused .chart-filter-value-summary': {
-    display: 'none'
-  },
-  '& .MuiOutlinedInput-notchedOutline': {
-    borderColor: 'var(--input-border)'
-  },
-  '& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': {
-    borderColor: 'var(--text-primary)'
-  },
-  '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': {
-    borderColor: 'var(--text-primary)'
-  },
-  '& .MuiAutocomplete-endAdornment': {
-    right: 5,
-    top: '50%',
-    transform: 'translateY(-50%)'
-  },
-  '& .MuiAutocomplete-clearIndicator, & .MuiAutocomplete-popupIndicator': {
-    p: 0.25,
-    color: 'var(--input-text)'
-  },
-  '& .MuiSvgIcon-root': {
     fontSize: '0.95rem'
   }
 };

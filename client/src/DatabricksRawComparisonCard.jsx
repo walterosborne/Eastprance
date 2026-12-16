@@ -1,4 +1,6 @@
-import { verticalXAxis } from './chartAxis.mjs';
+import { TIMELINE_X_AXIS_HEIGHT, VERTICAL_X_AXIS_HEIGHT, timelineXAxis, verticalXAxis } from './chartAxis.mjs';
+import { TimelineYearLabels } from './TimelineYearLabels';
+import { relativeChange } from './kpiComparison.mjs';
 import { getLastCompletedMonthStamp } from '../../shared/latestMonthOutlier.mjs';
 import { ChartGoal, EmptyChartGoal, axisIncludingGoal } from './ChartGoal';
 import { findLatestMonthOutlier, excludeProcessingMonth, getProcessingMonthNote } from './latestMonthProcessing.mjs';
@@ -12,7 +14,8 @@ import {
   Paper,
   Select,
   ToggleButton,
-  ToggleButtonGroup
+  ToggleButtonGroup,
+  Tooltip
 } from '@mui/material';
 import { BarChart } from '@mui/x-charts/BarChart';
 import { LineChart } from '@mui/x-charts/LineChart';
@@ -30,7 +33,11 @@ import {
 
 const RAW_TABLE_NAME = 'finance_dev.analytics.dev_cv_transaction_details';
 const MAX_PALETTE_GROUPS = 20;
-const CHART_HEIGHT = 390;
+const CHART_HEIGHT = 340;
+const CATEGORY_CHART_HEIGHT = CHART_HEIGHT + VERTICAL_X_AXIS_HEIGHT - TIMELINE_X_AXIS_HEIGHT;
+const relativeDifference = new Intl.NumberFormat('en-US', {
+  style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero'
+});
 const CHART_MARGIN = { top: 12, right: 12, bottom: 4, left: 0 };
 const VIEW_CONFIG = {
   monthly: { label: 'Monthly' },
@@ -693,14 +700,17 @@ function TrendChart({ width, variant, data, goalLine, scaleMax }) {
     height: CHART_HEIGHT,
     hideLegend: true,
     margin: CHART_MARGIN,
-    xAxis: [{ scaleType: variant === 'bar' ? 'band' : 'point', ...verticalXAxis, data: data.labels }],
+    xAxis: [{ scaleType: variant === 'bar' ? 'band' : 'point', ...timelineXAxis(data.labels), data: data.labels }],
     yAxis,
     series: variant === 'bar' ? series.map(({ showMark, ...item }) => item) : series,
     grid: { horizontal: true },
     sx: sharedChartSx,
     slots: { tooltip: StandardChartTooltip },
     slotProps: { tooltip: { trigger: 'axis' } },
-    children: <ChartGoal goal={goalLine} />
+    children: <>
+      <ChartGoal goal={goalLine} />
+      <TimelineYearLabels labels={data.labels} />
+    </>
   };
 
   return variant === 'bar' ? <BarChart {...commonProps} /> : <LineChart {...commonProps} />;
@@ -710,7 +720,7 @@ function ParetoChart({ width, data, goalLine }) {
   return (
     <ChartsContainer
       width={width}
-      height={CHART_HEIGHT}
+      height={CATEGORY_CHART_HEIGHT}
       margin={CHART_MARGIN}
       series={[
         {
@@ -833,7 +843,7 @@ export default memo(function DatabricksRawComparisonCard({
       : { labels: [], series: [] },
     [chartRows, paretoGroupField, chartVariant]
   );
-  const { summaryMonth, summaryValue } = useMemo(() => {
+  const { summaryMonth, summaryValue, previousDifference } = useMemo(() => {
     const month = getLatestDataMonth(selectedRows,
       (row) => hasKpiValue(row.cost) ? getMonthStamp(row) : null
     );
@@ -841,7 +851,19 @@ export default memo(function DatabricksRawComparisonCard({
       month != null && getMonthStamp(row) === month && hasKpiValue(row.cost)
         ? sum + Number(row.cost) : sum, 0
     );
-    return { summaryMonth: month, summaryValue: value };
+    const monthDate = new Date(month);
+    const previousMonth = month == null ? null : Date.UTC(
+      monthDate.getUTCFullYear(), monthDate.getUTCMonth() - 1, 1
+    );
+    const previousRows = selectedRows.filter(row =>
+      previousMonth != null && getMonthStamp(row) === previousMonth && hasKpiValue(row.cost)
+    );
+    return {
+      summaryMonth: month,
+      summaryValue: value,
+      previousDifference: relativeChange(month == null ? null : value,
+        previousRows.length ? previousRows.reduce((sum, row) => sum + Number(row.cost), 0) : null)
+    };
   }, [selectedRows]);
   const goalLine = useMemo(() => getGoalLine(trendData.controllable), [trendData.controllable]);
   const trendScale = useMemo(() => getTrendScale(trendData, goalLine, summaryValue), [trendData, goalLine, summaryValue]);
@@ -900,15 +922,21 @@ export default memo(function DatabricksRawComparisonCard({
       <div className="dashboard-grid">
         <div className="visual-column">
           <section className="metric-overview-band" aria-label={`${sourceLabel} controllable costs overview`}>
-            <div className="metric-overview-summary metric-overview-summary-kpi-only">
-              <div className="metric-overview-primary">
+            <Tooltip describeChild title="Total costs for latest month. Latest eligible KPI month for the active filters. The percentage compares this KPI with the immediately preceding calendar month. A missing or zero baseline yields no percentage.">
+              <div tabIndex={0} className="kpi-section metric-overview-primary">
+                <span className="metric-overview-label"><KpiMonthLabel stamp={summaryMonth} /></span>
                 <p className="metric-overview-value">
                   {state.loading || state.error || summaryMonth == null ? '--' : formatOverviewCurrency(summaryValue)}
                 </p>
-                <p className="metric-overview-label">Total Cost</p>
-                <p className="metric-overview-sublabel"><KpiMonthLabel stamp={summaryMonth} /></p>
+                <span className="kpi-comparison">
+                  <span className="kpi-change" data-tone={previousDifference < 0 ? 'dark-green' : previousDifference > 0 ? 'dark-red' : 'neutral'}>
+                    {state.loading || state.error || !Number.isFinite(previousDifference) ? '—' : relativeDifference.format(previousDifference)}
+                  </span>
+                  {' '}
+                  <span className="kpi-caption">vs prior month</span>
+                </span>
               </div>
-            </div>
+            </Tooltip>
           </section>
 
           <div ref={chartHostRef} className="chart-host">
@@ -932,7 +960,7 @@ export default memo(function DatabricksRawComparisonCard({
               ) : chartVariant === 'palette' ? (
                 <BarChart
                   width={chartWidth}
-                  height={CHART_HEIGHT}
+                  height={CATEGORY_CHART_HEIGHT}
                   hideLegend
                   margin={CHART_MARGIN}
                   xAxis={[{ scaleType: 'band', ...verticalXAxis, data: paletteData.labels }]}

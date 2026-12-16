@@ -1,4 +1,5 @@
-import { VERTICAL_X_AXIS_HEIGHT, verticalXAxis, truncateAxisTick } from './chartAxis.mjs';
+import { TIMELINE_X_AXIS_HEIGHT, VERTICAL_X_AXIS_HEIGHT, verticalXAxis, timelineXAxis } from './chartAxis.mjs';
+import { TimelineYearLabels } from './TimelineYearLabels';
 import { cardFreshness } from './cardFreshness.mjs';
 import { ChartGoal, EmptyChartGoal, axisIncludingGoal, chartAxesWithGoal, percentGoalAxis } from './ChartGoal';
 import {
@@ -572,9 +573,8 @@ const LABOR_VIEW_CONFIG = {
 const DEFAULT_CHART_MARGIN = { top: 12, right: 12, bottom: 4, left: 0 };
 const INCIDENT_CHART_MARGIN = DEFAULT_CHART_MARGIN;
 const LABOR_CHART_MARGIN = { top: 12, right: 12, bottom: 4, left: 0 };
-const CHART_HEIGHT = 390;
+const CHART_HEIGHT = 340;
 const INCIDENT_CHART_HEIGHT = CHART_HEIGHT;
-const INCIDENT_X_AXIS_HEIGHT = VERTICAL_X_AXIS_HEIGHT;
 const Y_AXIS_WIDTH_STEPS = [28, 34, 40, 46, 52, 58, 64, 72, 80, 88];
 const OTD_UNITS_Y_AXIS = [
   {
@@ -1498,26 +1498,6 @@ function getQuarterLabelForStamp(stamp) {
   return `Q${quarter} ${date.getUTCFullYear()}`;
 }
 
-// Count inclusive calendar months, even when a selected range crosses New Year.
-function useShortMonthlyAxisLabels(range) {
-  if (!Number.isFinite(range?.startStamp) || !Number.isFinite(range?.endStamp)
-    || range.endStamp < range.startStamp) return false;
-  const start = new Date(range.startStamp);
-  const end = new Date(range.endStamp);
-  const monthCount = (end.getUTCFullYear() - start.getUTCFullYear()) * 12
-    + end.getUTCMonth() - start.getUTCMonth() + 1;
-  return monthCount < 12;
-}
-
-function formatMonthlyAxisTick(value, context, range) {
-  // Preserve full month/year in the tooltip and underlying bucket labels.
-  if (context?.location !== 'tick' || !useShortMonthlyAxisLabels(range)) return value;
-  const match = /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}$/.exec(
-    String(value)
-  );
-  return match ? match[1] : value;
-}
-
 function getTooltipBucketLabel(bucketLabel, bucketLabelLookup = null) {
   if (!bucketLabelLookup || typeof bucketLabelLookup !== 'object') {
     return bucketLabel;
@@ -2123,7 +2103,6 @@ function getOtdBuckets(rows, viewMode, selectedDateRange) {
   const years = Array.from(new Set(rows.map((row) => getOtdRowYear(row)))).sort(
     (left, right) => left - right
   );
-  const showYearInMonthlyLabels = !useShortMonthlyAxisLabels(selectedDateRange);
   const monthEntries = years.flatMap((year) =>
     OTD_MONTH_COLUMNS.map((month, monthIndex) => ({
       year,
@@ -2135,7 +2114,7 @@ function getOtdBuckets(rows, viewMode, selectedDateRange) {
 
   if (viewMode === 'monthly') {
     return monthEntries.map(({ year, month, monthIndex, stamp }) => ({
-      label: showYearInMonthlyLabels ? `${month.label} ${year}` : month.label,
+      label: formatFixedMonthLabel(year, monthIndex),
       tooltipLabel: formatFixedMonthLabel(year, monthIndex),
       monthStamps: [stamp]
     }));
@@ -2705,7 +2684,6 @@ function getLaborBuckets(viewMode, selectedDateRange, years) {
   const visibleYears = normalizedYears.length > 0
     ? normalizedYears
     : [FIXED_MONTH_METRIC_YEAR];
-  const showYearInMonthlyLabel = !useShortMonthlyAxisLabels(selectedDateRange);
 
   visibleYears.forEach((year) => {
     for (
@@ -2743,7 +2721,7 @@ function getLaborBuckets(viewMode, selectedDateRange, years) {
       buckets.push({
         year,
         label:
-          viewMode === 'monthly' && showYearInMonthlyLabel
+          viewMode === 'monthly'
             ? formatFixedMonthLabel(year, startIndex)
             : baseLabel,
         tooltipLabel:
@@ -3260,8 +3238,6 @@ function MetricTrendChart({
   height,
   margin,
   labels,
-  xAxisHeight = VERTICAL_X_AXIS_HEIGHT,
-  selectedDateRange = null,
   yAxis,
   series,
   hideLegend = true,
@@ -3284,11 +3260,8 @@ function MetricTrendChart({
     xAxis: [
       {
         scaleType: variant === 'bar' ? 'band' : 'point',
-        ...verticalXAxis,
-        height: xAxisHeight,
-        data: labels,
-        valueFormatter: (value, context) =>
-          truncateAxisTick(formatMonthlyAxisTick(value, context, selectedDateRange), context)
+        ...timelineXAxis(labels),
+        data: labels
       }
     ],
     yAxis: chartAxesWithGoal(chartYAxis, goalLine, usePercentGoalAxis),
@@ -3312,7 +3285,10 @@ function MetricTrendChart({
         ...tooltipProps
       }
     },
-    children: <ChartGoal goal={goalLine} axisId={usePercentGoalAxis ? percentGoalAxis.id : undefined} />
+    children: <>
+      <ChartGoal goal={goalLine} axisId={usePercentGoalAxis ? percentGoalAxis.id : undefined} />
+      <TimelineYearLabels labels={labels} />
+    </>
   };
 
   if (variant === 'bar') {
@@ -3344,7 +3320,7 @@ function StackedCategoryBarChart({
   return (
     <BarChart
       width={width}
-      height={height}
+      height={height + VERTICAL_X_AXIS_HEIGHT - TIMELINE_X_AXIS_HEIGHT}
       margin={margin}
       hideLegend
       xAxis={[
@@ -3434,7 +3410,7 @@ function ParetoMetricChart({
   return (
     <ChartsContainer
       width={width}
-      height={height}
+      height={height + VERTICAL_X_AXIS_HEIGHT - TIMELINE_X_AXIS_HEIGHT}
       margin={margin}
       series={[
         {
@@ -4086,19 +4062,35 @@ function KpiChange({ delta, direction, label }) {
   const tone = score > 0 ? 'dark-green' : score < 0 ? 'dark-red' : 'neutral';
   const performance = score > 0 ? 'Favorable' : score < 0 ? 'Unfavorable' : 'Neutral';
   return (
-    <>
+    <span className="kpi-comparison" title={`${Number.isFinite(delta) ? relativeDifference.format(delta) : '—'} ${label}`}>
       <span className="kpi-change" data-tone={tone}>
         {Number.isFinite(delta) ? relativeDifference.format(delta) : '—'}
         <span className="kpi-sr"> {Number.isFinite(delta) ? performance : 'Unavailable'}</span>
       </span>
-      <span className="kpi-caption" title={label}>{label}</span>
-    </>
+      {' '}
+      <span className="kpi-caption">{label}</span>
+    </span>
   );
 }
 
 const kpiRangeMonth = new Intl.DateTimeFormat('en-US', {
   month: 'short', year: '2-digit', timeZone: 'UTC'
 });
+
+const primaryKpiDescriptions = {
+  controllableCosts: 'Total costs for latest month.',
+  controllableCostsNew: 'Total costs for latest month.',
+  controllableCostsHana: 'Total costs for latest month.',
+  labor: 'Latest monthly direct labor utilization.',
+  laborNew: 'Latest monthly direct labor utilization.',
+  laborHana: 'Latest monthly direct labor utilization.',
+  laborDatabricks: 'Total labor hours this month.',
+  nmfr: 'Latest near miss frequency rate.',
+  sif: 'Serious injury and fatality incidents.',
+  potentialSif: 'Potential SIFs in latest month.',
+  otd: 'Latest monthly on-time delivery percentage.',
+  customerEscapes: 'Customer escapes in latest month.'
+};
 
 function MetricOverviewBand({ metricKey, rows, month, value, unavailable, label, ariaLabel }) {
   const { format, direction, forecast } = kpiMetrics[metricKey];
@@ -4119,8 +4111,6 @@ function MetricOverviewBand({ metricKey, rows, month, value, unavailable, label,
     && estimate.forecast === forecast ? estimate.result : null;
   const rangeLabel = summary ? formatMonthStamp(summary.start) + ' – ' + formatMonthStamp(summary.end) : '';
   const compactRange = summary ? kpiRangeMonth.format(summary.start) + '–' + kpiRangeMonth.format(summary.end) : '—';
-  const forecastHeading = prediction?.method === 'Average fallback' ? 'Avg forecast'
-    : prediction?.method === 'Recent median' ? 'Median forecast' : 'Next forecast';
   const comparisonTip = summary
     ? rangeLabel + '. Average of available monthly values in the preceding 12 months. '
       + (summary.average === 0 ? 'Percentage difference is undefined for a zero average.'
@@ -4130,31 +4120,30 @@ function MetricOverviewBand({ metricKey, rows, month, value, unavailable, label,
     : prediction?.method === 'Recent median' ? 'This estimate uses the middle value from recent months.'
     : 'ARIMA looks for patterns in past months to estimate next month’s value.';
   const forecastTip = 'The percentage compares the forecast to the KPI month. ' + forecastMethodTip;
+  const primaryTip = (primaryKpiDescriptions[metricKey] ?? 'Latest monthly value for metric.')
+    + ' Latest eligible KPI month for the active filters. The percentage compares this KPI with the immediately preceding calendar month. A missing or zero baseline yields no percentage.';
   const currentValue = value ?? (Number.isFinite(summary?.value) ? format(summary.value) : '--');
   return (
     <section className="metric-overview-band" aria-label={ariaLabel}>
       <div className="kpi-sections">
-        <Tooltip describeChild title="Latest eligible KPI month for the active filters. The percentage compares this KPI with the immediately preceding calendar month. A missing or zero baseline yields no percentage.">
+        <Tooltip describeChild title={primaryTip}>
           <div tabIndex={0} className="kpi-section metric-overview-primary">
-            <span className="metric-overview-label" title={label}>{label}</span>
+            <span className="metric-overview-label" aria-label={`${label}: ${summary ? formatMonthStamp(summary.month) : 'No data'}`}><KpiMonthLabel stamp={summary?.month} /></span>
             <ResponsiveKpiValue value={unavailable ? '--' : currentValue} />
-            <span className="kpi-caption"><KpiMonthLabel stamp={summary?.month} /></span>
             <KpiChange delta={summary?.previousDifference} direction={direction} label="vs prior month" />
           </div>
         </Tooltip>
-        <Tooltip describeChild title={comparisonTip}>
+        <Tooltip describeChild title={'Average over preceding twelve months. ' + comparisonTip}>
           <div tabIndex={0} className="kpi-section">
-            <span className="metric-overview-label">12-month average</span>
+            <span className="metric-overview-label" title={rangeLabel}>{compactRange}</span>
             <ResponsiveKpiValue value={Number.isFinite(summary?.average) ? format(summary.average) : '—'} />
-            <span className="kpi-caption" title={rangeLabel}>{compactRange}</span>
             <KpiChange delta={summary?.difference} direction={direction} label="KPI vs 12-mo avg" />
           </div>
         </Tooltip>
-        <Tooltip describeChild title={forecastTip}>
+        <Tooltip describeChild title={'Estimated value for next month. ' + forecastTip}>
           <div tabIndex={0} className="kpi-section">
-            <span className="metric-overview-label" title={forecastHeading}>{forecastHeading}</span>
+            <span className="metric-overview-label">{Number.isFinite(summary?.target) ? formatMonthStamp(summary.target) : '—'}</span>
             <ResponsiveKpiValue value={prediction ? format(prediction.value) : '—'} />
-            <span className="kpi-caption">{summary && formatMonthStamp(summary.target)}</span>
             <KpiChange delta={relativeChange(prediction?.value, summary?.value)} direction={direction} label="vs KPI month" />
           </div>
         </Tooltip>
@@ -4950,7 +4939,6 @@ function DatabricksLaborHoursCard({
                 width={chartWidth}
                 height={CHART_HEIGHT}
                 margin={LABOR_CHART_MARGIN}
-                selectedDateRange={dateRange}
                 labels={buckets.map(({ label }) => label)}
                 yAxis={DATABRICKS_LABOR_HOURS_Y_AXIS}
                 goalLine={hoursGoalLine}
@@ -8635,7 +8623,6 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={controllableCostsDateRange}
                               variant={chartVariants.controllableCosts === 'bar' ? 'bar' : 'line'}
                               width={controllableCostsChartWidth}
                               height={CHART_HEIGHT}
@@ -8831,7 +8818,6 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={selectedDateRange}
                               variant={
                                 chartVariants.controllableCostsNew === 'bar' ? 'bar' : 'line'
                               }
@@ -9036,7 +9022,6 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={controllableCostsHanaDateRange}
                               variant={chartVariants.controllableCostsHana === 'bar' ? 'bar' : 'line'}
                               width={controllableCostsHanaChartWidth}
                               height={CHART_HEIGHT}
@@ -9259,14 +9244,12 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={selectedDateRange}
                               variant={chartVariants.sif === 'bar' ? 'bar' : 'line'}
                               width={sifChartWidth}
                               height={INCIDENT_CHART_HEIGHT}
                               hideLegend
                               margin={INCIDENT_CHART_MARGIN}
                               labels={sifChartData.map((bucket) => bucket.label)}
-                              xAxisHeight={INCIDENT_X_AXIS_HEIGHT}
                               yAxis={SIF_Y_AXIS}
                               series={[
                                 {
@@ -9446,14 +9429,12 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={selectedDateRange}
                               variant={chartVariants.potentialSif === 'bar' ? 'bar' : 'line'}
                               width={potentialSifChartWidth}
                               height={INCIDENT_CHART_HEIGHT}
                               hideLegend
                               margin={INCIDENT_CHART_MARGIN}
                               labels={potentialSifChartData.map((bucket) => bucket.label)}
-                              xAxisHeight={INCIDENT_X_AXIS_HEIGHT}
                               yAxis={POTENTIAL_SIF_Y_AXIS}
                               series={[
                                 {
@@ -9629,14 +9610,12 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={selectedDateRange}
                               variant={chartVariants.nmfr === 'bar' ? 'bar' : 'line'}
                               width={nmfrChartWidth}
                               height={INCIDENT_CHART_HEIGHT}
                               hideLegend
                               margin={INCIDENT_CHART_MARGIN}
                               labels={nmfrChartData.map((bucket) => bucket.label)}
-                              xAxisHeight={INCIDENT_X_AXIS_HEIGHT}
                               yAxis={nmfrChartYAxis}
                               series={[
                                 {
@@ -9804,7 +9783,6 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={selectedDateRange}
                               variant={chartVariants.customerEscapes === 'bar' ? 'bar' : 'line'}
                               width={customerEscapesChartWidth}
                               goalLine={customerEscapesGoalLine}
@@ -9977,7 +9955,6 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={otdDateRange}
                               variant={chartVariants.otd === 'bar' ? 'bar' : 'line'}
                               width={otdChartWidth}
                               height={CHART_HEIGHT}
@@ -10184,7 +10161,6 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={laborDateRange}
                               variant={chartVariants.labor === 'bar' ? 'bar' : 'line'}
                               width={laborChartWidth}
                               height={CHART_HEIGHT}
@@ -10375,7 +10351,6 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={laborNewDateRange}
                               variant={chartVariants.laborNew === 'bar' ? 'bar' : 'line'}
                               width={laborNewChartWidth}
                               height={CHART_HEIGHT}
@@ -10580,7 +10555,6 @@ export default function App() {
                             />
                           ) : (
                             <MetricTrendChart
-                              selectedDateRange={laborHanaDateRange}
                               variant={chartVariants.laborHana === 'bar' ? 'bar' : 'line'}
                               width={laborHanaChartWidth}
                               height={CHART_HEIGHT}

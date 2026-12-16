@@ -1,9 +1,8 @@
-import { TIMELINE_X_AXIS_HEIGHT, VERTICAL_X_AXIS_HEIGHT, timelineXAxis, verticalXAxis } from './chartAxis.mjs';
+import { timelineXAxis, verticalXAxis } from './chartAxis.mjs';
 import { TimelineYearLabels } from './TimelineYearLabels';
 import { relativeChange } from './kpiComparison.mjs';
 import { getLastCompletedMonthStamp } from '../../shared/latestMonthOutlier.mjs';
 import { ChartGoal, EmptyChartGoal, axisIncludingGoal } from './ChartGoal';
-import { findLatestMonthOutlier, excludeProcessingMonth, getProcessingMonthNote } from './latestMonthProcessing.mjs';
 import { getLatestDataMonth, hasKpiValue, KpiMonthLabel } from './KpiMonth';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -34,7 +33,6 @@ import {
 const RAW_TABLE_NAME = 'finance_dev.analytics.dev_cv_transaction_details';
 const MAX_PALETTE_GROUPS = 20;
 const CHART_HEIGHT = 340;
-const CATEGORY_CHART_HEIGHT = CHART_HEIGHT + VERTICAL_X_AXIS_HEIGHT - TIMELINE_X_AXIS_HEIGHT;
 const relativeDifference = new Intl.NumberFormat('en-US', {
   style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero'
 });
@@ -127,25 +125,30 @@ const timelineToggleButtonSx = {
 };
 
 const chartTypeToggleGroupSx = {
-  display: 'inline-flex',
+  display: 'grid',
+  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+  gridAutoRows: '28px',
+  width: 'var(--chart-view-selector-width)',
   minWidth: 0,
-  alignItems: 'center',
+  boxSizing: 'border-box',
   backgroundColor: 'var(--surface-muted)',
   border: '1px solid var(--border)',
   borderRadius: '14px',
-  padding: '0.18rem',
-  gap: '0.18rem',
+  padding: '0.16rem',
+  gap: '0.16rem',
   overflow: 'hidden',
   '& .MuiToggleButtonGroup-grouped': {
     margin: 0,
-    border: 0
+    border: 0,
+    width: '100%',
+    minWidth: 0
   }
 };
 
 const chartTypeToggleButtonSx = {
-  minWidth: 36,
-  width: 36,
-  height: 34,
+  minWidth: 0,
+  width: '100%',
+  height: 28,
   border: 0,
   borderRadius: '999px !important',
   color: 'var(--text-secondary)',
@@ -183,7 +186,7 @@ const inlineSelectSx = {
   },
   '& .MuiSelect-select': {
     minWidth: 0,
-    padding: '6px 28px 6px 10px',
+    padding: '6px 22px 6px 6px',
     fontWeight: 600,
     whiteSpace: 'nowrap',
     overflow: 'hidden',
@@ -720,7 +723,7 @@ function ParetoChart({ width, data, goalLine }) {
   return (
     <ChartsContainer
       width={width}
-      height={CATEGORY_CHART_HEIGHT}
+      height={CHART_HEIGHT}
       margin={CHART_MARGIN}
       series={[
         {
@@ -802,23 +805,7 @@ export default memo(function DatabricksRawComparisonCard({
     [visibleRows, globalFilters, applyGlobalFilters, metricKey]
   );
   const filteredRows = globallyFilteredRows;
-  const processingMonth = useMemo(() => {
-    const monthlyTotals = new Map();
-    for (const row of filteredRows) {
-      const stamp = getMonthStamp(row);
-      if (Number.isFinite(stamp) && hasKpiValue(row.cost)) {
-        monthlyTotals.set(stamp, (monthlyTotals.get(stamp) ?? 0) + Number(row.cost));
-      }
-    }
-    return findLatestMonthOutlier(
-      [...monthlyTotals].map(([stamp, value]) => ({ stamp, value })),
-      { lastCompletedMonth: getLastCompletedMonthStamp() }
-    );
-  }, [filteredRows]);
-  const selectedRows = useMemo(
-    () => excludeProcessingMonth(filteredRows, processingMonth, getMonthStamp),
-    [filteredRows, processingMonth]
-  );
+  const selectedRows = filteredRows;
   const startStamp = selectedDateRange?.startStamp;
   const endStamp = selectedDateRange?.endStamp;
   const chartRows = useMemo(() => selectedRows.filter((row) => {
@@ -894,9 +881,6 @@ export default memo(function DatabricksRawComparisonCard({
         <div className="card-info">
           <button type="button" className="card-info-trigger" aria-label={`${sourceLabel} metric info`}>?</button>
           <div className="card-info-tooltip" role="tooltip">
-            {Number.isFinite(processingMonth) && (
-              <p className="metric-info-paragraph">{getProcessingMonthNote(processingMonth)}</p>
-            )}
             <div className="metric-info-legend">
               <p className="metric-info-legend-title">Chart legend</p>
               <div className="metric-info-legend-list">
@@ -960,7 +944,7 @@ export default memo(function DatabricksRawComparisonCard({
               ) : chartVariant === 'palette' ? (
                 <BarChart
                   width={chartWidth}
-                  height={CATEGORY_CHART_HEIGHT}
+                  height={CHART_HEIGHT}
                   hideLegend
                   margin={CHART_MARGIN}
                   xAxis={[{ scaleType: 'band', ...verticalXAxis, data: paletteData.labels }]}

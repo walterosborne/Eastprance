@@ -1,9 +1,9 @@
-import { TIMELINE_X_AXIS_HEIGHT, VERTICAL_X_AXIS_HEIGHT, verticalXAxis, timelineXAxis } from './chartAxis.mjs';
+import { verticalXAxis, timelineXAxis } from './chartAxis.mjs';
 import { TimelineYearLabels } from './TimelineYearLabels';
 import { cardFreshness } from './cardFreshness.mjs';
 import { ChartGoal, EmptyChartGoal, axisIncludingGoal, chartAxesWithGoal, percentGoalAxis } from './ChartGoal';
 import {
-  assessCardMonth, isScorecardSourceRow, OTD_MONTH_COLUMNS, LABOR_MONTH_COLUMNS, SIF_KPI_ID,
+  isScorecardSourceRow, OTD_MONTH_COLUMNS, LABOR_MONTH_COLUMNS, SIF_KPI_ID,
   POTENTIAL_SIF_KPI_ID, NMFR_KPI_ID, INCIDENT_ORG_UNIT_NAME, FIXED_MONTH_METRIC_YEAR,
   SCORECARD_START_STAMP, normalizeDivisionValue, isExcludedDivision, getQuarterNumber,
   getMonthStartStamp, getFixedMonthStamp, getOtdRowYear, getLaborRowYear, getIncidentRowStamp,
@@ -12,9 +12,6 @@ import {
   buildCardMonthlyPoints
 } from '../../shared/scorecardMonths.mjs';
 import { getLastCompletedMonthStamp } from '../../shared/latestMonthOutlier.mjs';
-import {
-  excludeProcessingMonth, getProcessedDateRange
-} from './latestMonthProcessing.mjs';
 import { predictKpi, relativeChange, summarizeKpi } from './kpiComparison.mjs';
 import { getLatestDataMonth, hasKpiValue, KpiMonthLabel } from './KpiMonth';
 import { Children, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -751,24 +748,30 @@ const timelineToggleButtonSx = {
 };
 
 const chartTypeToggleGroupSx = {
-  display: 'inline-flex',
-  alignItems: 'center',
+  display: 'grid',
+  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+  gridAutoRows: '28px',
+  width: 'var(--chart-view-selector-width)',
   minWidth: 0,
+  boxSizing: 'border-box',
   backgroundColor: 'var(--surface-muted)',
   border: '1px solid var(--border)',
-  borderRadius: '999px',
+  borderRadius: '14px',
   padding: '0.16rem',
+  gap: '0.16rem',
   overflow: 'hidden',
   '& .MuiToggleButtonGroup-grouped': {
     margin: 0,
-    border: 0
+    border: 0,
+    width: '100%',
+    minWidth: 0
   }
 };
 
 const chartTypeToggleButtonSx = {
-  minWidth: 36,
-  width: 36,
-  height: 34,
+  minWidth: 0,
+  width: '100%',
+  height: 28,
   border: 0,
   borderRadius: '999px !important',
   color: 'var(--text-secondary)',
@@ -1532,26 +1535,6 @@ function getLatestIncidentStamp(rows, selectedDateRange) {
   }
 
   return Math.max(...monthStamps);
-}
-
-function useCardProcessingRows(rows, metricKey, selectedDateRange, historicalRange = null) {
-  const result = useMemo(() => {
-    const { getStamp, monthColumns, getYear } = getCardMonthConfig(metricKey);
-    const { processingMonth } = assessCardMonth(rows, metricKey, SCORECARD_END_STAMP);
-    return {
-      filteredRows: excludeProcessingMonth(rows, processingMonth, getStamp, monthColumns, getYear),
-      processingMonth
-    };
-  }, [rows, metricKey]);
-  const dateRange = useMemo(
-    () => getProcessedDateRange(selectedDateRange, result.processingMonth),
-    [selectedDateRange, result.processingMonth]
-  );
-  const historicalDateRange = useMemo(
-    () => getProcessedDateRange(historicalRange, result.processingMonth),
-    [historicalRange, result.processingMonth]
-  );
-  return { ...result, dateRange, historicalDateRange };
 }
 
 function getNextTimelinePeriodLabelAfterStamp(stamp, viewMode) {
@@ -3320,7 +3303,7 @@ function StackedCategoryBarChart({
   return (
     <BarChart
       width={width}
-      height={height + VERTICAL_X_AXIS_HEIGHT - TIMELINE_X_AXIS_HEIGHT}
+      height={height}
       margin={margin}
       hideLegend
       xAxis={[
@@ -3410,7 +3393,7 @@ function ParetoMetricChart({
   return (
     <ChartsContainer
       width={width}
-      height={height + VERTICAL_X_AXIS_HEIGHT - TIMELINE_X_AXIS_HEIGHT}
+      height={height}
       margin={margin}
       series={[
         {
@@ -4889,9 +4872,8 @@ function DatabricksLaborHoursCard({
     () => applyGlobalFilters(state.rows, 'laborDatabricks', globalFilters),
     [state.rows, globalFilters]
   );
-  const { filteredRows, dateRange } = useCardProcessingRows(
-    scopedRows, 'laborDatabricks', selectedDateRange
-  );
+  const filteredRows = scopedRows;
+  const dateRange = selectedDateRange;
   const monthlyPoints = buildCardMonthlyPoints(filteredRows, 'laborDatabricks');
   const hoursByMonth = new Map(monthlyPoints.map(({ stamp, value }) => [stamp, value]));
   const years = monthlyPoints.map(({ stamp }) => new Date(stamp).getUTCFullYear());
@@ -5929,16 +5911,9 @@ export default function App() {
     activeGlobalFilters
   );
   const unprocessedControllableCostsRows = unprocessedControllableCostsBaseRows;
-  const {
-    filteredRows: filteredControllableCostsRows,
-    dateRange: controllableCostsDateRange,
-    historicalDateRange: controllableCostsHistoricalDateRange
-  } = useCardProcessingRows(
-    unprocessedControllableCostsRows,
-    'controllableCosts',
-    selectedDateRange,
-    historicalPerformanceDateRange
-  );
+  const filteredControllableCostsRows = unprocessedControllableCostsRows;
+  const controllableCostsDateRange = selectedDateRange;
+  const controllableCostsHistoricalDateRange = historicalPerformanceDateRange;
   const globallyFilteredControllableCostsRows = filteredControllableCostsRows.filter((row) =>
     isStampWithinDateRange(getControllableCostsRowStamp(row), controllableCostsDateRange)
   );
@@ -6024,16 +5999,9 @@ export default function App() {
     [controllableCostsNewState.rows, activeGlobalFilters]
   );
   const unprocessedControllableCostsNewRows = unprocessedControllableCostsNewBaseRows;
-  const {
-    filteredRows: filteredControllableCostsNewRows,
-    dateRange: controllableCostsNewDateRange,
-    historicalDateRange: controllableCostsNewHistoricalDateRange
-  } = useCardProcessingRows(
-    unprocessedControllableCostsNewRows,
-    'controllableCostsNew',
-    selectedDateRange,
-    historicalPerformanceDateRange
-  );
+  const filteredControllableCostsNewRows = unprocessedControllableCostsNewRows;
+  const controllableCostsNewDateRange = selectedDateRange;
+  const controllableCostsNewHistoricalDateRange = historicalPerformanceDateRange;
   const globallyFilteredControllableCostsNewRows = filteredControllableCostsNewRows.filter((row) =>
     isStampWithinDateRange(getControllableCostsRowStamp(row), controllableCostsNewDateRange)
   );
@@ -6135,16 +6103,9 @@ export default function App() {
     [controllableCostsHanaState.rows, activeGlobalFilters]
   );
   const unprocessedControllableCostsHanaRows = unprocessedControllableCostsHanaBaseRows;
-  const {
-    filteredRows: filteredControllableCostsHanaRows,
-    dateRange: controllableCostsHanaDateRange,
-    historicalDateRange: controllableCostsHanaHistoricalDateRange
-  } = useCardProcessingRows(
-    unprocessedControllableCostsHanaRows,
-    'controllableCostsHana',
-    selectedDateRange,
-    historicalPerformanceDateRange
-  );
+  const filteredControllableCostsHanaRows = unprocessedControllableCostsHanaRows;
+  const controllableCostsHanaDateRange = selectedDateRange;
+  const controllableCostsHanaHistoricalDateRange = historicalPerformanceDateRange;
   const globallyFilteredControllableCostsHanaRows = filteredControllableCostsHanaRows.filter(
     (row) => isStampWithinDateRange(getControllableCostsRowStamp(row), controllableCostsHanaDateRange)
   );
@@ -6521,16 +6482,9 @@ export default function App() {
     [otdState.rows, activeGlobalFilters]
   );
   const unprocessedOtdRows = unprocessedOtdBaseRows;
-  const {
-    filteredRows: filteredOtdRows,
-    dateRange: otdDateRange,
-    historicalDateRange: otdHistoricalDateRange
-  } = useCardProcessingRows(
-    unprocessedOtdRows,
-    'otd',
-    selectedDateRange,
-    historicalPerformanceDateRange
-  );
+  const filteredOtdRows = unprocessedOtdRows;
+  const otdDateRange = selectedDateRange;
+  const otdHistoricalDateRange = historicalPerformanceDateRange;
   const otdChartData = useMemo(
     () => buildOtdChartData(filteredOtdRows, otdViewMode, otdDateRange),
     [filteredOtdRows, otdViewMode, otdDateRange]
@@ -6670,16 +6624,9 @@ export default function App() {
     activeGlobalFilters
   );
   const unprocessedLaborRows = unprocessedLaborBaseRows;
-  const {
-    filteredRows: filteredLaborRows,
-    dateRange: laborDateRange,
-    historicalDateRange: laborHistoricalDateRange
-  } = useCardProcessingRows(
-    unprocessedLaborRows,
-    'labor',
-    selectedDateRange,
-    historicalPerformanceDateRange
-  );
+  const filteredLaborRows = unprocessedLaborRows;
+  const laborDateRange = selectedDateRange;
+  const laborHistoricalDateRange = historicalPerformanceDateRange;
   const laborChartData = buildLaborUtilizationChartData(
     filteredLaborRows,
     laborViewMode,
@@ -6775,16 +6722,9 @@ export default function App() {
     [laborNewState.rows, activeGlobalFilters]
   );
   const unprocessedLaborNewRows = unprocessedLaborNewBaseRows;
-  const {
-    filteredRows: filteredLaborNewRows,
-    dateRange: laborNewDateRange,
-    historicalDateRange: laborNewHistoricalDateRange
-  } = useCardProcessingRows(
-    unprocessedLaborNewRows,
-    'laborNew',
-    selectedDateRange,
-    historicalPerformanceDateRange
-  );
+  const filteredLaborNewRows = unprocessedLaborNewRows;
+  const laborNewDateRange = selectedDateRange;
+  const laborNewHistoricalDateRange = historicalPerformanceDateRange;
   const visibleLaborNewRows = filteredLaborNewRows.filter((row) =>
     isStampWithinDateRange(getLaborNewRowStamp(row), laborNewDateRange)
   );
@@ -6889,16 +6829,9 @@ export default function App() {
     activeGlobalFilters
   );
   const unprocessedLaborHanaRows = unprocessedLaborHanaBaseRows;
-  const {
-    filteredRows: filteredLaborHanaRows,
-    dateRange: laborHanaDateRange,
-    historicalDateRange: laborHanaHistoricalDateRange
-  } = useCardProcessingRows(
-    unprocessedLaborHanaRows,
-    'laborHana',
-    selectedDateRange,
-    historicalPerformanceDateRange
-  );
+  const filteredLaborHanaRows = unprocessedLaborHanaRows;
+  const laborHanaDateRange = selectedDateRange;
+  const laborHanaHistoricalDateRange = historicalPerformanceDateRange;
   const laborHanaChartData = buildLaborUtilizationChartData(
     filteredLaborHanaRows,
     laborHanaViewMode,
@@ -10710,7 +10643,7 @@ const inlineChartFilterSelectStyles = {
   },
   '& .MuiSelect-select': {
     minWidth: 0,
-    padding: '6px 28px 6px 10px',
+    padding: '6px 22px 6px 6px',
     fontWeight: 600,
     whiteSpace: 'nowrap',
     overflow: 'hidden',

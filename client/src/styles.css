@@ -1242,24 +1242,14 @@ h1 {
 }
 
 .chart-type-toggle-bar {
+  --chart-view-selector-width: 76px;
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 0;
   width: 100%;
-  min-height: 1.65rem;
+  height: 68px;
   min-width: 0;
-}
-
-@media (max-width: 400px) {
-  .chart-type-toggle-bar-with-filter {
-    flex-wrap: wrap;
-    row-gap: 0.4rem;
-  }
-  .chart-type-toggle-bar-with-filter > .chart-type-inline-filter-visible {
-    width: 100%;
-    margin-left: 0;
-  }
 }
 
 .chart-type-toggle-bar > .MuiToggleButtonGroup-root {
@@ -1268,29 +1258,32 @@ h1 {
 
 .chart-type-inline-filter {
   display: grid;
-  grid-template-rows: auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
-  align-content: center;
+  align-items: center;
   width: 0;
   min-width: 0;
+  max-width: calc(100% - var(--chart-view-selector-width) - 0.5rem);
   max-height: 0;
   margin-left: 0;
   opacity: 0;
   overflow: hidden;
   pointer-events: none;
+  flex: 0 0 auto;
   transition: width 180ms ease, margin-left 180ms ease, opacity 180ms ease;
 }
 
 .chart-type-inline-filter-visible {
-  width: min(176px, 47%);
-  max-height: none;
-  margin-left: 0.65rem;
+  width: 150px;
+  max-height: 68px;
+  margin-left: 0.5rem;
   opacity: 1;
   pointer-events: auto;
 }
 
 .chart-type-inline-filter-palette {
-  grid-template-rows: repeat(2, auto);
+  width: calc(100% - var(--chart-view-selector-width) - 0.5rem);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1310,9 +1303,10 @@ h1 {
   font-size: 0.62rem;
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .dashboard-grid {
@@ -1616,8 +1610,8 @@ h1 {
   align-items: start;
   justify-items: stretch;
   width: 100%;
-  height: auto;
-  min-height: 346px;
+  height: 348px;
+  min-height: 348px;
   max-width: 100%;
   min-width: 0;
   padding: 0.15rem 0.05rem 0.05rem;
@@ -1689,7 +1683,8 @@ h1 {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.75rem;
   align-items: center;
-  min-height: 44px;
+  height: 68px;
+  min-height: 68px;
   min-width: 0;
 }
 

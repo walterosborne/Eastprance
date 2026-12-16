@@ -1,3 +1,4 @@
+import CardTimelineToggle from './CardTimelineToggle';
 import { timelineXAxis, verticalXAxis } from './chartAxis.mjs';
 import { TimelineYearLabels } from './TimelineYearLabels';
 import { relativeChange } from './kpiComparison.mjs';
@@ -78,49 +79,6 @@ const sharedChartSx = {
   },
   '& .MuiChartsAxis-tickLabel, & .MuiChartsAxis-label, & .MuiChartsLegend-label, & .MuiBarLabel-root': {
     fill: 'var(--chart-text)'
-  }
-};
-
-const timelineToggleGroupSx = {
-  width: '100%',
-  minWidth: 0,
-  maxWidth: '100%',
-  display: 'flex',
-  alignItems: 'stretch',
-  backgroundColor: 'var(--surface-muted)',
-  border: '1px solid var(--border)',
-  borderRadius: '18px',
-  padding: '0.25rem',
-  overflow: 'hidden',
-  '& .MuiToggleButtonGroup-grouped': {
-    flex: 1,
-    minWidth: 0,
-    margin: 0,
-    border: 0
-  }
-};
-
-const timelineToggleButtonSx = {
-  width: '100%',
-  minWidth: 0,
-  border: 0,
-  borderRadius: '14px !important',
-  color: 'var(--text-primary)',
-  fontSize: '0.82rem',
-  fontWeight: 600,
-  lineHeight: 1.1,
-  px: 0.6,
-  py: 0.55,
-  textTransform: 'none',
-  whiteSpace: 'nowrap',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  '&.Mui-selected': {
-    backgroundColor: 'var(--selected-bg)',
-    color: 'var(--selected-text)'
-  },
-  '&.Mui-selected:hover': {
-    backgroundColor: 'var(--selected-bg)'
   }
 };
 
@@ -565,6 +523,9 @@ function useChartWidth() {
 }
 
 function ChartControls({
+  timelineValue,
+  onTimelineChange,
+  timelineOptions,
   sourceLabel,
   variant,
   onVariantChange,
@@ -583,7 +544,7 @@ function ChartControls({
   const paletteColorOptions = FILTER_FIELDS.filter((option) => option.value !== paletteGroupField);
 
   return (
-    <div className={`chart-type-toggle-bar${hasCustomization ? ' chart-type-toggle-bar-with-filter' : ''}`}>
+    <div className="chart-type-toggle-bar">
       <ToggleButtonGroup
         value={variant}
         exclusive
@@ -608,7 +569,10 @@ function ChartControls({
         </ToggleButton>
       </ToggleButtonGroup>
 
-      <div className={`chart-type-inline-filter${hasCustomization ? ' chart-type-inline-filter-visible' : ''}${isPaletteMode ? ' chart-type-inline-filter-palette' : ''}`}>
+      <div className={`chart-mode-options${isPaletteMode ? ' chart-mode-options-palette' : ''}`}>
+        {!hasCustomization && (
+          <CardTimelineToggle value={timelineValue} onChange={onTimelineChange} options={timelineOptions} />
+        )}
         {isParetoMode && (
           <div className="chart-type-inline-field">
             <span className="chart-type-inline-field-label">Group by</span>
@@ -996,29 +960,11 @@ export default memo(function DatabricksRawComparisonCard({
                     setPaletteGroupField(FILTER_FIELDS.find((option) => option.value !== nextField)?.value ?? nextField);
                   }
                 }}
+                timelineValue={viewMode}
+                onTimelineChange={setViewMode}
+                timelineOptions={VIEW_CONFIG}
               />
             </div>
-          </div>
-
-          <div className="chart-footer chart-footer-match-labor">
-            <ToggleButtonGroup
-              value={viewMode}
-              exclusive
-              fullWidth
-              onChange={(_event, nextMode) => {
-                if (nextMode) {
-                  setViewMode(nextMode);
-                }
-              }}
-              sx={timelineToggleGroupSx}
-              aria-label={`${sourceLabel} timeline`}
-            >
-              {Object.entries(VIEW_CONFIG).map(([mode, config]) => (
-                <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                  {config.label}
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
           </div>
         </div>
       </div>

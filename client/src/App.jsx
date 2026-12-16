@@ -1,3 +1,4 @@
+import CardTimelineToggle from './CardTimelineToggle';
 import { verticalXAxis, timelineXAxis } from './chartAxis.mjs';
 import { TimelineYearLabels } from './TimelineYearLabels';
 import { cardFreshness } from './cardFreshness.mjs';
@@ -701,49 +702,6 @@ const sharedChartSx = {
   },
   '& .MuiChartsAxis-tickLabel, & .MuiChartsAxis-label, & .MuiChartsLegend-label, & .MuiBarLabel-root': {
     fill: 'var(--chart-text)'
-  }
-};
-
-const timelineToggleGroupSx = {
-  width: '100%',
-  minWidth: 0,
-  maxWidth: '100%',
-  display: 'flex',
-  alignItems: 'stretch',
-  backgroundColor: 'var(--surface-muted)',
-  border: '1px solid var(--border)',
-  borderRadius: '18px',
-  padding: '0.25rem',
-  overflow: 'hidden',
-  '& .MuiToggleButtonGroup-grouped': {
-    flex: 1,
-    minWidth: 0,
-    margin: 0,
-    border: 0
-  }
-};
-
-const timelineToggleButtonSx = {
-  width: '100%',
-  minWidth: 0,
-  border: 0,
-  borderRadius: '14px !important',
-  color: 'var(--text-primary)',
-  fontSize: '0.82rem',
-  fontWeight: 600,
-  lineHeight: 1.1,
-  px: 0.6,
-  py: 0.55,
-  textTransform: 'none',
-  whiteSpace: 'nowrap',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  '&.Mui-selected': {
-    backgroundColor: 'var(--selected-bg)',
-    color: 'var(--selected-text)'
-  },
-  '&.Mui-selected:hover': {
-    backgroundColor: 'var(--selected-bg)'
   }
 };
 
@@ -3449,6 +3407,9 @@ function ChartTypeToggle(props) {
 }
 
 function ChartTypeToggleWithGrouping({
+  timelineValue,
+  onTimelineChange,
+  timelineOptions,
   value,
   onChange,
   showLine = true,
@@ -3487,7 +3448,7 @@ function ChartTypeToggleWithGrouping({
 
   return (
     <div
-      className={`chart-type-toggle-bar${hasCustomization ? ' chart-type-toggle-bar-with-filter' : ''}`}
+      className="chart-type-toggle-bar"
     >
       <ToggleButtonGroup
         value={value}
@@ -3527,24 +3488,48 @@ function ChartTypeToggleWithGrouping({
         )}
       </ToggleButtonGroup>
 
-      {(supportsPalette || supportsPareto) && (
-        <div
-          className={`chart-type-inline-filter${hasCustomization ? ' chart-type-inline-filter-visible' : ''}${isPaletteMode ? ' chart-type-inline-filter-palette' : ''}`}
-        >
-          {isParetoMode && (
+      <div className={`chart-mode-options${isPaletteMode ? ' chart-mode-options-palette' : ''}`}>
+        {!hasCustomization && (
+          <CardTimelineToggle value={timelineValue} onChange={onTimelineChange} options={timelineOptions} />
+        )}
+        {isParetoMode && (
+          <div className="chart-type-inline-field">
+            <span className="chart-type-inline-field-label">Group by</span>
+            <FormControl fullWidth size="small" sx={inlineChartFilterSelectStyles}>
+              <Select
+                value={paretoGroupFieldValue}
+                onChange={(event) => {
+                  onParetoGroupFieldChange?.(event.target.value);
+                }}
+                renderValue={() => activeParetoGroupFieldLabel}
+                MenuProps={selectMenuProps}
+                inputProps={{ 'aria-label': paretoGroupFieldAriaLabel }}
+              >
+                {paretoGroupFieldOptions.map((option) => (
+                  <MenuItem key={option.value} value={option.value}>
+                    {option.label}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </div>
+        )}
+
+        {isPaletteMode && (
+          <>
             <div className="chart-type-inline-field">
               <span className="chart-type-inline-field-label">Group by</span>
               <FormControl fullWidth size="small" sx={inlineChartFilterSelectStyles}>
                 <Select
-                  value={paretoGroupFieldValue}
+                  value={paletteGroupFieldValue}
                   onChange={(event) => {
-                    onParetoGroupFieldChange?.(event.target.value);
+                    onPaletteGroupFieldChange?.(event.target.value);
                   }}
-                  renderValue={() => activeParetoGroupFieldLabel}
+                  renderValue={() => activePaletteGroupLabel}
                   MenuProps={selectMenuProps}
-                  inputProps={{ 'aria-label': paretoGroupFieldAriaLabel }}
+                  inputProps={{ 'aria-label': paletteGroupFieldAriaLabel }}
                 >
-                  {paretoGroupFieldOptions.map((option) => (
+                  {paletteGroupFieldOptions.map((option) => (
                     <MenuItem key={option.value} value={option.value}>
                       {option.label}
                     </MenuItem>
@@ -3552,55 +3537,30 @@ function ChartTypeToggleWithGrouping({
                 </Select>
               </FormControl>
             </div>
-          )}
 
-          {isPaletteMode && (
-            <>
-              <div className="chart-type-inline-field">
-                <span className="chart-type-inline-field-label">Group by</span>
-                <FormControl fullWidth size="small" sx={inlineChartFilterSelectStyles}>
-                  <Select
-                    value={paletteGroupFieldValue}
-                    onChange={(event) => {
-                      onPaletteGroupFieldChange?.(event.target.value);
-                    }}
-                    renderValue={() => activePaletteGroupLabel}
-                    MenuProps={selectMenuProps}
-                    inputProps={{ 'aria-label': paletteGroupFieldAriaLabel }}
-                  >
-                    {paletteGroupFieldOptions.map((option) => (
-                      <MenuItem key={option.value} value={option.value}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              </div>
-
-              <div className="chart-type-inline-field">
-                <span className="chart-type-inline-field-label">Color by</span>
-                <FormControl fullWidth size="small" sx={inlineChartFilterSelectStyles}>
-                  <Select
-                    value={paletteColorFieldValue}
-                    onChange={(event) => {
-                      onPaletteColorFieldChange?.(event.target.value);
-                    }}
-                    renderValue={() => activePaletteColorLabel}
-                    MenuProps={selectMenuProps}
-                    inputProps={{ 'aria-label': paletteColorFieldAriaLabel }}
-                  >
-                    {paletteColorFieldOptions.map((option) => (
-                      <MenuItem key={option.value} value={option.value}>
-                        {option.label}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              </div>
-            </>
-          )}
-        </div>
-      )}
+            <div className="chart-type-inline-field">
+              <span className="chart-type-inline-field-label">Color by</span>
+              <FormControl fullWidth size="small" sx={inlineChartFilterSelectStyles}>
+                <Select
+                  value={paletteColorFieldValue}
+                  onChange={(event) => {
+                    onPaletteColorFieldChange?.(event.target.value);
+                  }}
+                  renderValue={() => activePaletteColorLabel}
+                  MenuProps={selectMenuProps}
+                  inputProps={{ 'aria-label': paletteColorFieldAriaLabel }}
+                >
+                  {paletteColorFieldOptions.map((option) => (
+                    <MenuItem key={option.value} value={option.value}>
+                      {option.label}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -4936,23 +4896,14 @@ function DatabricksLaborHoursCard({
           </div>
           <div className="chart-control-row chart-control-row-single">
             <div className="chart-control-row-toggle">
-              <ChartTypeToggle value={chartVariant} onChange={onVariantChange} />
+              <ChartTypeToggle
+                value={chartVariant}
+                onChange={onVariantChange}
+                timelineValue={viewMode}
+                onTimelineChange={setViewMode}
+                timelineOptions={LABOR_VIEW_CONFIG}
+              />
             </div>
-          </div>
-          <div className="chart-footer chart-footer-match-labor">
-            <ToggleButtonGroup
-              value={viewMode}
-              exclusive
-              fullWidth
-              onChange={(_event, nextMode) => nextMode && setViewMode(nextMode)}
-              sx={timelineToggleGroupSx}
-            >
-              {Object.entries(LABOR_VIEW_CONFIG).map(([mode, config]) => (
-                <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                  {config.label}
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
           </div>
         </div>
       </div>
@@ -8630,28 +8581,11 @@ export default function App() {
                               setSelectedControllablePaletteGroupField(nextGroupField);
                             }
                           }}
+                          timelineValue={controllableCostsViewMode}
+                          onTimelineChange={setControllableCostsViewMode}
+                          timelineOptions={CONTROLLABLE_COSTS_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={controllableCostsViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, nextMode) => {
-                          if (nextMode) {
-                            setControllableCostsViewMode(nextMode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(CONTROLLABLE_COSTS_VIEW_CONFIG).map(([mode, config]) => (
-                          <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                            {config.label}
-                          </ToggleButton>
-                        ))}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>
@@ -8834,30 +8768,11 @@ export default function App() {
                               setSelectedControllableNewPaletteGroupField(nextGroupField);
                             }
                           }}
+                          timelineValue={controllableCostsNewViewMode}
+                          onTimelineChange={setControllableCostsNewViewMode}
+                          timelineOptions={CONTROLLABLE_COSTS_NEW_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={controllableCostsNewViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, nextMode) => {
-                          if (nextMode) {
-                            setControllableCostsNewViewMode(nextMode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(CONTROLLABLE_COSTS_NEW_VIEW_CONFIG).map(
-                          ([mode, config]) => (
-                            <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                              {config.label}
-                            </ToggleButton>
-                          )
-                        )}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>
@@ -9034,28 +8949,11 @@ export default function App() {
                               setSelectedControllableHanaPaletteGroupField(nextGroupField);
                             }
                           }}
+                          timelineValue={controllableCostsHanaViewMode}
+                          onTimelineChange={setControllableCostsHanaViewMode}
+                          timelineOptions={CONTROLLABLE_COSTS_HANA_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={controllableCostsHanaViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, nextMode) => {
-                          if (nextMode) {
-                            setControllableCostsHanaViewMode(nextMode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(CONTROLLABLE_COSTS_HANA_VIEW_CONFIG).map(([mode, config]) => (
-                          <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                            {config.label}
-                          </ToggleButton>
-                        ))}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>
@@ -9243,28 +9141,11 @@ export default function App() {
                               setSelectedSifPaletteGroupField(nextGroupField);
                             }
                           }}
+                          timelineValue={sifViewMode}
+                          onTimelineChange={setSifViewMode}
+                          timelineOptions={INCIDENT_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={sifViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, nextMode) => {
-                          if (nextMode) {
-                            setSifViewMode(nextMode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(INCIDENT_VIEW_CONFIG).map(([mode, config]) => (
-                          <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                            {config.label}
-                          </ToggleButton>
-                        ))}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>
@@ -9428,28 +9309,11 @@ export default function App() {
                               setSelectedPotentialSifPaletteGroupField(nextGroupField);
                             }
                           }}
+                          timelineValue={potentialSifViewMode}
+                          onTimelineChange={setPotentialSifViewMode}
+                          timelineOptions={INCIDENT_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={potentialSifViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, nextMode) => {
-                          if (nextMode) {
-                            setPotentialSifViewMode(nextMode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(INCIDENT_VIEW_CONFIG).map(([mode, config]) => (
-                          <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                            {config.label}
-                          </ToggleButton>
-                        ))}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>
@@ -9609,28 +9473,11 @@ export default function App() {
                               setSelectedNmfrPaletteGroupField(nextGroupField);
                             }
                           }}
+                          timelineValue={nmfrViewMode}
+                          onTimelineChange={setNmfrViewMode}
+                          timelineOptions={INCIDENT_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={nmfrViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, nextMode) => {
-                          if (nextMode) {
-                            setNmfrViewMode(nextMode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(INCIDENT_VIEW_CONFIG).map(([mode, config]) => (
-                          <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                            {config.label}
-                          </ToggleButton>
-                        ))}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>
@@ -9775,27 +9622,11 @@ export default function App() {
                               );
                             }
                           }}
+                          timelineValue={customerEscapesViewMode}
+                          onTimelineChange={setCustomerEscapesViewMode}
+                          timelineOptions={INCIDENT_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={customerEscapesViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, mode) => {
-                          if (mode) {
-                            setCustomerEscapesViewMode(mode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(INCIDENT_VIEW_CONFIG).map(([mode, config]) => (
-                          <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                            {config.label}
-                          </ToggleButton>
-                        ))}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>
@@ -9973,28 +9804,11 @@ export default function App() {
                               setSelectedOtdPaletteGroupField(nextGroupField);
                             }
                           }}
+                          timelineValue={otdViewMode}
+                          onTimelineChange={setOtdViewMode}
+                          timelineOptions={OTD_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={otdViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, nextMode) => {
-                          if (nextMode) {
-                            setOtdViewMode(nextMode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(OTD_VIEW_CONFIG).map(([mode, config]) => (
-                          <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                            {config.label}
-                          </ToggleButton>
-                        ))}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>
@@ -10158,28 +9972,11 @@ export default function App() {
                               setSelectedLaborPaletteGroupField(nextGroupField);
                             }
                           }}
+                          timelineValue={laborViewMode}
+                          onTimelineChange={setLaborViewMode}
+                          timelineOptions={LABOR_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={laborViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, nextMode) => {
-                          if (nextMode) {
-                            setLaborViewMode(nextMode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(LABOR_VIEW_CONFIG).map(([mode, config]) => (
-                          <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                            {config.label}
-                          </ToggleButton>
-                        ))}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>
@@ -10350,28 +10147,11 @@ export default function App() {
                               setSelectedLaborNewPaletteGroupField(nextGroupField);
                             }
                           }}
+                          timelineValue={laborNewViewMode}
+                          onTimelineChange={setLaborNewViewMode}
+                          timelineOptions={LABOR_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={laborNewViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, nextMode) => {
-                          if (nextMode) {
-                            setLaborNewViewMode(nextMode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(LABOR_VIEW_CONFIG).map(([mode, config]) => (
-                          <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                            {config.label}
-                          </ToggleButton>
-                        ))}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>
@@ -10554,28 +10334,11 @@ export default function App() {
                               setSelectedLaborHanaPaletteGroupField(nextGroupField);
                             }
                           }}
+                          timelineValue={laborHanaViewMode}
+                          onTimelineChange={setLaborHanaViewMode}
+                          timelineOptions={LABOR_VIEW_CONFIG}
                         />
                       </div>
-                    </div>
-
-                    <div className="chart-footer chart-footer-match-labor">
-                      <ToggleButtonGroup
-                        value={laborHanaViewMode}
-                        exclusive
-                        fullWidth
-                        onChange={(_event, nextMode) => {
-                          if (nextMode) {
-                            setLaborHanaViewMode(nextMode);
-                          }
-                        }}
-                        sx={timelineToggleGroupSx}
-                      >
-                        {Object.entries(LABOR_VIEW_CONFIG).map(([mode, config]) => (
-                          <ToggleButton key={mode} value={mode} sx={timelineToggleButtonSx}>
-                            {config.label}
-                          </ToggleButton>
-                        ))}
-                      </ToggleButtonGroup>
                     </div>
                   </div>
                 </div>

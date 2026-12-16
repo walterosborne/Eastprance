@@ -1244,9 +1244,9 @@ h1 {
 .chart-type-toggle-bar {
   --chart-view-selector-width: 76px;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
-  gap: 0;
+  gap: 0.5rem;
   width: 100%;
   height: 68px;
   min-width: 0;
@@ -1256,40 +1256,17 @@ h1 {
   flex: 0 0 auto;
 }
 
-.chart-type-inline-filter {
+.chart-mode-options {
+  flex: 1 1 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   align-items: center;
-  width: 0;
   min-width: 0;
-  max-width: calc(100% - var(--chart-view-selector-width) - 0.5rem);
-  max-height: 0;
-  margin-left: 0;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-  flex: 0 0 auto;
-  transition: width 180ms ease, margin-left 180ms ease, opacity 180ms ease;
 }
 
-.chart-type-inline-filter-visible {
-  width: 150px;
-  max-height: 68px;
-  margin-left: 0.5rem;
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.chart-type-inline-filter-palette {
-  width: calc(100% - var(--chart-view-selector-width) - 0.5rem);
+.chart-mode-options-palette {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chart-type-inline-filter {
-    transition: none;
-  }
 }
 
 .chart-type-inline-field {
@@ -1598,7 +1575,7 @@ h1 {
 
 .visual-column {
   display: grid;
-  grid-template-rows: auto auto auto auto;
+  grid-template-rows: auto auto auto;
   gap: 0.55rem;
   order: 1;
   min-width: 0;
@@ -1690,6 +1667,7 @@ h1 {
 
 .chart-control-row-toggle {
   min-width: 0;
+  container-type: inline-size;
 }
 
 .chart-control-row-single {
@@ -1700,11 +1678,6 @@ h1 {
 
 .chart-control-row-single .chart-control-row-toggle {
   width: 100%;
-}
-
-.chart-control-row-single .chart-type-toggle-bar:not(.chart-type-toggle-bar-with-filter) {
-  min-height: 100%;
-  margin-top: 0;
 }
 
 .chart-footer-match-labor {

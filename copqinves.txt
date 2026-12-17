@@ -1,0 +1,30 @@
+SELECT DISTINCT
+    LEV03_DESC AS division,
+    LEV04_DESC AS business_unit,
+    LEV05_DESC,
+    LEV06_DESC,
+    LEV07_DESC,
+    cost_center,
+    cc_description
+FROM [NGRB_Actuals].[rpt].[cost_center_load_hierarchy]
+WHERE EXISTS (
+    SELECT 1
+    FROM (VALUES
+        ('%rework%'),
+        ('%repair%'),
+        ('%scrap%'),
+        ('%nonconform%'),
+        ('%COPQ%'),
+        ('%poor quality%'),
+        ('%MRB%')
+    ) AS keywords(pattern)
+    WHERE CONCAT_WS(' ',
+        LEV03_DESC,
+        LEV04_DESC,
+        LEV05_DESC,
+        LEV06_DESC,
+        LEV07_DESC,
+        cc_description
+    ) LIKE keywords.pattern
+)
+ORDER BY division, business_unit, cc_description;

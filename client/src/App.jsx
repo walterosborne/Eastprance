@@ -596,6 +596,13 @@ const CONTROLLABLE_COSTS_Y_AXIS = [
     tickLabelStyle: { fontSize: 11 }
   }
 ];
+const CUSTOMER_ESCAPES_Y_AXIS = [
+  {
+    width: 44,
+    valueFormatter: formatIncidentCount,
+    tickLabelStyle: { fontSize: 11 }
+  }
+];
 const SIF_Y_AXIS = [
   {
     width: 44,
@@ -7347,12 +7354,12 @@ export default function App() {
     formatNumber
   );
   const customerEscapesYAxis = buildDynamicNumericYAxis(
-    SIF_Y_AXIS,
+    CUSTOMER_ESCAPES_Y_AXIS,
     [customerEscapesChartRows.map((row) => row.total)],
     { includeZero: true, minFloor: 0 }
   );
   const customerEscapesPaletteYAxis = buildStackedNumericYAxis(
-    SIF_Y_AXIS, customerEscapesPalette.series,
+    CUSTOMER_ESCAPES_Y_AXIS, customerEscapesPalette.series,
     { includeZero: true, minFloor: 0 }
   );
   const customerEscapesMetricInfo = buildCustomerEscapesMetricInfo(
@@ -9550,7 +9557,7 @@ export default function App() {
                               cumulativeShares={customerEscapesPareto.cumulativeShares}
                               barLabel="Customer Escapes"
                               barColor="var(--chart-line)"
-                              barAxis={SIF_Y_AXIS}
+                              barAxis={CUSTOMER_ESCAPES_Y_AXIS}
                               barValueFormatter={formatNumber}
                               sx={sharedChartSx}
                             />

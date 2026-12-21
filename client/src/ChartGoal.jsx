@@ -9,7 +9,8 @@ export const percentGoalAxis = {
 // Let the chart library supply the actual series extents, including stacked bars.
 // Keep the existing bounds and leave room for the label when a goal lands on an edge.
 export function axisIncludingGoal(axis, goal) {
-  if (!Number.isFinite(goal?.value)) return axis;
+  // Explicitly fixed domains must not be expanded for goal lines.
+  if (axis.domainLimit === 'strict' || !Number.isFinite(goal?.value)) return axis;
   const { min, max, ...options } = axis;
   return {
     ...options,

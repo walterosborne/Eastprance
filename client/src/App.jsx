@@ -599,6 +599,12 @@ const CONTROLLABLE_COSTS_Y_AXIS = [
 const SIF_Y_AXIS = [
   {
     width: 44,
+    min: 0,
+    max: 5,
+    domainLimit: 'strict',
+    tickNumber: 6,
+    tickMinStep: 1,
+    tickMaxStep: 1,
     valueFormatter: formatIncidentCount,
     tickLabelStyle: { fontSize: 11 }
   }

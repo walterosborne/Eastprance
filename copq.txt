@@ -1,55 +1,50 @@
--- 1. MES sites
-SELECT TOP 15
-    NONC_SITE_CODE AS site,
-    COUNT(*) AS records,
-    COUNT(*) OVER() AS total_sites
-FROM dbo.CT_MES_IS_TD_NON_CONFORMANCE
-GROUP BY NONC_SITE_CODE
-ORDER BY records DESC;
+-- 1. Identify SAP and Solumina object types
+SELECT TABLE_NAME, TABLE_TYPE
+FROM [YW4-YWVDBEHFARM].[DSDataAnalytics_Misc].
+    INFORMATION_SCHEMA.TABLES
+WHERE TABLE_NAME IN ('NC_SAP','NC_Solumina');
 GO
 
--- 2. MES dispositions
-SELECT TOP 12
-    LEFT(NONC_DISCREPANCY_DISPOSITION,35) AS disp,
-    COUNT(*) AS records
-FROM dbo.CT_MES_IS_TD_NON_CONFORMANCE
-GROUP BY NONC_DISCREPANCY_DISPOSITION
-ORDER BY records DESC;
+-- 2. Other potentially useful objects
+SELECT TOP 20 TABLE_NAME, TABLE_TYPE
+FROM [YW4-YWVDBEHFARM].[DSDataAnalytics_Misc].
+    INFORMATION_SCHEMA.TABLES
+WHERE TABLE_NAME LIKE '%SCRAP%'
+   OR TABLE_NAME LIKE '%REWORK%'
+   OR TABLE_NAME LIKE '%COPQ%'
+   OR TABLE_NAME LIKE '%COST%'
+   OR TABLE_NAME LIKE '%SOLumina%'
+   OR TABLE_NAME LIKE '%TIPQA%'
+ORDER BY TABLE_NAME;
 GO
 
--- 3. Verify SAP/Solumina linked server
-SELECT DISTINCT
-    d.referenced_server_name AS referenced,
-    s.name AS registered
-FROM sys.sql_expression_dependencies d
-LEFT JOIN sys.servers s
-    ON d.referenced_server_name = s.name
-WHERE OBJECT_NAME(d.referencing_id) = 'vNC_Sources'
-AND d.referenced_database_name = 'DSDataAnalytics_Misc';
+-- 3. Identify underlying dependencies
+SELECT *
+FROM OPENQUERY([YW4-YWVDBEHFARM], '
+SELECT DISTINCT TOP 15
+    o.name,
+    d.referenced_database_name AS db,
+    d.referenced_entity_name AS source
+FROM DSDataAnalytics_Misc.sys.sql_expression_dependencies d
+JOIN DSDataAnalytics_Misc.sys.objects o
+    ON d.referencing_id = o.object_id
+WHERE o.name IN (''NC_SAP'',''NC_Solumina'')
+');
 GO
 
--- 4. SAP and Solumina relevant fields
-DECLARE @server sysname, @sql nvarchar(max);
-
-SELECT TOP 1 @server = referenced_server_name
-FROM sys.sql_expression_dependencies
-WHERE OBJECT_NAME(referencing_id) = 'vNC_Sources'
-AND referenced_database_name = 'DSDataAnalytics_Misc';
-
-SET @sql = N'
-SELECT TABLE_NAME, COLUMN_NAME
-FROM ' + QUOTENAME(@server) + N'.
-[DSDataAnalytics_Misc].INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN (''NC_SAP'',''NC_Solumina'')
+-- 4. Find cost fields across quality objects
+SELECT TOP 15 TABLE_NAME, COLUMN_NAME
+FROM [YW4-YWVDBEHFARM].[DSDataAnalytics_Misc].
+    INFORMATION_SCHEMA.COLUMNS
+WHERE (
+       TABLE_NAME LIKE '%NC[_]%'
+    OR TABLE_NAME LIKE '%QUALITY%'
+    OR TABLE_NAME LIKE '%SCRAP%'
+)
 AND (
-       COLUMN_NAME LIKE ''%COST%''
-    OR COLUMN_NAME LIKE ''%SITE%''
-    OR COLUMN_NAME LIKE ''%PLANT%''
-    OR COLUMN_NAME LIKE ''%LOCATION%''
-    OR COLUMN_NAME LIKE ''%DISP%''
-    OR COLUMN_NAME LIKE ''%REWORK%''
-)';
-
-IF EXISTS (SELECT 1 FROM sys.servers WHERE name = @server)
-    EXEC sys.sp_executesql @sql;
+       COLUMN_NAME LIKE '%COST%'
+    OR COLUMN_NAME LIKE '%REWORK%'
+    OR COLUMN_NAME LIKE '%SCRAP%'
+    OR COLUMN_NAME LIKE '%AMOUNT%'
+);
 GO

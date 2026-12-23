@@ -1,8 +1,44 @@
+-- 1. All COPQ objects
+SELECT name, type_desc
+FROM sys.objects
+WHERE name LIKE '%COPQ%'
+ORDER BY name;
+
+-- 2. All sales-related objects
+SELECT name, type_desc
+FROM sys.objects
+WHERE name LIKE '%Sales%'
+   OR name LIKE '%Revenue%'
+   OR name LIKE '%Cognos%'
+ORDER BY name;
+
+-- 3. COPQ and sales dependencies
+SELECT DISTINCT
+    OBJECT_NAME(referencing_id) AS dependent,
+    referenced_database_name AS db_name,
+    referenced_entity_name AS source
+FROM sys.sql_expression_dependencies
+WHERE OBJECT_NAME(referencing_id) LIKE '%COPQ%'
+   OR OBJECT_NAME(referencing_id) LIKE '%Sales%'
+ORDER BY dependent;
+
+-- 4. Linked servers used by COPQ and sales
 SELECT
-    SCHEMA_NAME(o.schema_id) AS schema_name,
-    o.name,
-    o.type_desc
-FROM sys.sql_modules m
-JOIN sys.objects o
-    ON m.object_id = o.object_id
-WHERE m.definition LIKE '%ABL_Sales_Historical_2%';
+    OBJECT_NAME(object_id) AS object_name,
+    SUBSTRING(definition,
+        CHARINDEX('OPENQUERY', definition), 45) AS source
+FROM sys.sql_modules
+WHERE definition LIKE '%OPENQUERY%'
+AND (
+    OBJECT_NAME(object_id) LIKE '%COPQ%'
+    OR OBJECT_NAME(object_id) LIKE '%Sales%'
+);
+
+-- 5. Objects referencing final COPQ source tables
+SELECT
+    OBJECT_NAME(object_id) AS object_name
+FROM sys.sql_modules
+WHERE definition LIKE '%COPQ_ABL_DATA%'
+   OR definition LIKE '%COPQ_ELKTON_DATA%'
+   OR definition LIKE '%COPQ_EPIC_DATA%'
+   OR definition LIKE '%COPQ_NORTHRIDGE_DATA%';

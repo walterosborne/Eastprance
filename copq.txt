@@ -1,51 +1,54 @@
--- 1. References to final dashboard tables
-SELECT
-    OBJECT_NAME(object_id) AS object_name
-FROM sys.sql_modules
-WHERE definition LIKE '%COPQ_ABL_DATA%'
-   OR definition LIKE '%COPQ_ELKTON_DATA%'
-   OR definition LIKE '%COPQ_EPIC_DATA%'
-   OR definition LIKE '%COPQ_NORTHRIDGE_DATA%';
-GO
-
--- 2. Other objects referencing COPQ sources
+-- 1. Nonconformance source dependencies
 SELECT DISTINCT
-    OBJECT_NAME(object_id) AS object_name
-FROM sys.sql_modules
-WHERE definition LIKE '%COST_OF_QUALITY%'
-   OR definition LIKE '%NONCONFORM%'
-   OR definition LIKE '%Elkton_Scrap%'
-   OR definition LIKE '%EPIC_COPQ%'
-   OR definition LIKE '%ABL_Sales_Historical_2%';
+    referenced_database_name AS db_name,
+    referenced_entity_name AS source
+FROM sys.sql_expression_dependencies
+WHERE OBJECT_NAME(referencing_id) = 'vNC_Sources';
 GO
 
--- 3. Available Cognos program reports
-SELECT name
-FROM sys.objects
-WHERE name LIKE 'Cognos_PRG%'
-ORDER BY name;
+-- 2. Relevant nonconformance fields
+SELECT COLUMN_NAME
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME = 'vNC_Sources'
+AND (
+       COLUMN_NAME LIKE '%SITE%'
+    OR COLUMN_NAME LIKE '%PLANT%'
+    OR COLUMN_NAME LIKE '%COST%'
+    OR COLUMN_NAME LIKE '%DISP%'
+    OR COLUMN_NAME LIKE '%BUSINESS%'
+    OR COLUMN_NAME LIKE '%SOURCE%'
+    OR COLUMN_NAME LIKE '%LOCATION%'
+);
 GO
 
--- 4. EPIC material plant coverage
-SELECT
+-- 3. Nonconformance source logic
+SELECT TOP 15
+    LEFT(TRIM(s.value),55) AS sql_line
+FROM sys.sql_modules m
+CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
+WHERE OBJECT_NAME(m.object_id) = 'vNC_Sources'
+AND (
+       s.value LIKE '%FROM %'
+    OR s.value LIKE '%WHERE %'
+    OR s.value LIKE '%BUSINESS_UNIT%'
+    OR s.value LIKE '%COST_OF_QUALITY%'
+);
+GO
+
+-- 4. SAP sales mapping plants
+SELECT TOP 15
     Plant,
     COUNT(*) AS records
-FROM dbo.EPIC_Material_WBS
-GROUP BY Plant;
+FROM dbo.EPIC_SAP_Sales_Map
+GROUP BY Plant
+ORDER BY records DESC;
 GO
 
--- 5. SAP and Cognos location-related fields
-SELECT TOP 20
-    TABLE_NAME,
-    COLUMN_NAME
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE (
-       TABLE_NAME LIKE 'Cognos_PRG%'
-    OR TABLE_NAME LIKE '%EPIC%'
-)
-AND COLUMN_NAME IN (
-    'Location','Site','Plant',
-    'Business_Unit','Facility','WERKS'
-)
-ORDER BY TABLE_NAME;
+-- 5. SAP sales mapping view plants
+SELECT TOP 15
+    Plant,
+    COUNT(*) AS records
+FROM dbo.vEPIC_SAP_Sales_Map
+GROUP BY Plant
+ORDER BY records DESC;
 GO

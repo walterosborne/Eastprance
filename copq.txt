@@ -1,44 +1,48 @@
--- 1. All COPQ objects
+-- 1. All site-specific objects
 SELECT name, type_desc
 FROM sys.objects
-WHERE name LIKE '%COPQ%'
+WHERE name LIKE '%Elkton%'
+   OR name LIKE '%Northridge%'
+   OR name LIKE '%EPIC%'
 ORDER BY name;
 
--- 2. All sales-related objects
-SELECT name, type_desc
-FROM sys.objects
-WHERE name LIKE '%Sales%'
-   OR name LIKE '%Revenue%'
-   OR name LIKE '%Cognos%'
-ORDER BY name;
-
--- 3. COPQ and sales dependencies
+-- 2. Complete EPIC dependencies
 SELECT DISTINCT
-    OBJECT_NAME(referencing_id) AS dependent,
-    referenced_database_name AS db_name,
+    referenced_server_name AS server_name,
     referenced_entity_name AS source
 FROM sys.sql_expression_dependencies
-WHERE OBJECT_NAME(referencing_id) LIKE '%COPQ%'
-   OR OBJECT_NAME(referencing_id) LIKE '%Sales%'
-ORDER BY dependent;
+WHERE OBJECT_NAME(referencing_id) = 'EPIC_COPQ';
 
--- 4. Linked servers used by COPQ and sales
+-- 3. Relevant lines from sales update procedures
 SELECT
-    OBJECT_NAME(object_id) AS object_name,
-    SUBSTRING(definition,
-        CHARINDEX('OPENQUERY', definition), 45) AS source
-FROM sys.sql_modules
-WHERE definition LIKE '%OPENQUERY%'
+    OBJECT_NAME(m.object_id) AS proc_name,
+    TRIM(s.value) AS sql_line
+FROM sys.sql_modules m
+CROSS APPLY STRING_SPLIT(m.definition, CHAR(10)) s
+WHERE OBJECT_NAME(m.object_id) LIKE '%Sales%Update%'
 AND (
-    OBJECT_NAME(object_id) LIKE '%COPQ%'
-    OR OBJECT_NAME(object_id) LIKE '%Sales%'
+       s.value LIKE '%FROM %'
+    OR s.value LIKE '%WHERE %'
+    OR s.value LIKE '%INSERT %'
+    OR s.value LIKE '%Location%'
 );
 
--- 5. Objects referencing final COPQ source tables
-SELECT
-    OBJECT_NAME(object_id) AS object_name
-FROM sys.sql_modules
-WHERE definition LIKE '%COPQ_ABL_DATA%'
-   OR definition LIKE '%COPQ_ELKTON_DATA%'
-   OR definition LIKE '%COPQ_EPIC_DATA%'
-   OR definition LIKE '%COPQ_NORTHRIDGE_DATA%';
+-- 4. Compare locations in both ABL sales tables
+SELECT 'Original' AS src, Location, COUNT(*) AS records
+FROM dbo.ABL_Sales_Historical
+GROUP BY Location
+UNION ALL
+SELECT 'Current', Location, COUNT(*)
+FROM dbo.ABL_Sales_Historical_2
+GROUP BY Location;
+
+-- 5. Scheduled loading jobs
+SELECT DISTINCT
+    j.name,
+    s.subsystem
+FROM msdb.dbo.sysjobs j
+JOIN msdb.dbo.sysjobsteps s ON j.job_id = s.job_id
+WHERE s.command LIKE '%COPQ%'
+   OR s.command LIKE '%Sales%'
+   OR j.name LIKE '%COPQ%'
+   OR j.name LIKE '%Sales%';

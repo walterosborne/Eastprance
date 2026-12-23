@@ -1,4 +1,4 @@
--- 1. Confirm upstream Cognos server and database names
+-- 1. Trace Elkton scrap and EPIC rework upstream
 SELECT DISTINCT
     OBJECT_NAME(referencing_id) AS object_name,
     referenced_server_name AS server_name,
@@ -6,39 +6,50 @@ SELECT DISTINCT
     referenced_entity_name AS source
 FROM sys.sql_expression_dependencies
 WHERE OBJECT_NAME(referencing_id) IN
-    ('ABL_Sales_Update','Elkton_Sales_Update');
+    ('Elkton_Scrap','EPIC_Rework_Cols');
 
--- 2. Find SRR and quality-related objects
-SELECT name, type_desc
-FROM sys.objects
-WHERE name LIKE '%SRR%'
-   OR name LIKE '%TipQA%'
-   OR name LIKE '%Scrap%'
-   OR name LIKE '%Rework%'
-   OR name LIKE '%Solumina%'
-   OR name LIKE '%SmartMES%'
-ORDER BY name;
-
--- 3. Identify potential facility fields in Elkton SRR
-SELECT COLUMN_NAME
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = '1a_Tableau_SRR_Elkton'
-ORDER BY ORDINAL_POSITION;
-
--- 4. Confirm actual dashboard coverage
+-- 2. Find source tables and filters inside both views
 SELECT
-    Site,
-    COUNT(*) AS records,
-    CAST(MIN([DI Completion Date]) AS DATE) AS earliest,
-    CAST(MAX([DI Completion Date]) AS DATE) AS latest,
-    COUNT([Actual Cost]) AS cost_records
-FROM dbo.vABL_COPQ_DB
-GROUP BY Site;
+    OBJECT_NAME(m.object_id) AS view_name,
+    LEFT(TRIM(s.value),100) AS sql_line
+FROM sys.sql_modules m
+CROSS APPLY STRING_SPLIT(m.definition, CHAR(10)) s
+WHERE OBJECT_NAME(m.object_id) IN
+    ('Elkton_Scrap','EPIC_Rework_Cols')
+AND (
+       s.value LIKE '%FROM %'
+    OR s.value LIKE '%WHERE %'
+    OR s.value LIKE '%OPENQUERY%'
+    OR s.value LIKE '%PLANT%'
+    OR s.value LIKE '%SITE%'
+);
 
--- 5. All locations in upstream ABL Cognos source
-SELECT
-    Location,
-    COUNT(*) AS records
-FROM [RSSVAG-DB0262].[NGDS_WS_Supply].[dbo].[Cognos_PRG043T]
+-- 3. Check Elkton's upstream Cognos locations
+SELECT Location, COUNT(*) AS records
+FROM [RSSVAG-DB0262].[NGDS_WS_Supply].[dbo].[Cognos_PRG062T]
 GROUP BY Location
 ORDER BY Location;
+
+-- 4. Find other relevant objects on the upstream server
+SELECT TABLE_NAME, TABLE_TYPE
+FROM [RSSVAG-DB0262].[NGDS_WS_Supply].INFORMATION_SCHEMA.TABLES
+WHERE TABLE_NAME LIKE '%SRR%'
+   OR TABLE_NAME LIKE '%Scrap%'
+   OR TABLE_NAME LIKE '%Rework%'
+   OR TABLE_NAME LIKE '%COPQ%'
+   OR TABLE_NAME LIKE '%EPIC%'
+   OR TABLE_NAME LIKE '%TipQA%'
+ORDER BY TABLE_NAME;
+
+-- 5. Investigate missing costs by disposition
+SELECT
+    Site,
+    DISP_TYPE,
+    COUNT(*) AS records,
+    COUNT([Actual Cost]) AS populated,
+    SUM(CASE WHEN [Actual Cost] <> 0
+        THEN 1 ELSE 0 END) AS nonzero
+FROM dbo.vABL_COPQ_DB
+WHERE Site IN ('ELKTON','EPIC')
+GROUP BY Site, DISP_TYPE
+ORDER BY Site, DISP_TYPE;

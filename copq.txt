@@ -1,52 +1,47 @@
--- 1. Compare costs through the final table cutoff
+-- 1. Monthly project and revenue variation
 SELECT
-    'Joined' AS src,
-    COUNT(*) AS records,
-    ROUND(SUM([Actual Cost]),2) AS cost
-FROM dbo.vABL_COPQ_Join
-WHERE [DI Completion Date] <= (
-    SELECT MAX([DI Completion Date])
-    FROM dbo.COPQ_ABL_DATA
-)
-UNION ALL
-SELECT
-    'Final',
-    COUNT(*),
-    ROUND(SUM([Actual Cost]),2)
-FROM dbo.COPQ_ABL_DATA
-WHERE [DI Completion Date] IS NOT NULL;
-GO
-
--- 2. Sales coverage by year in final table
-SELECT
-    YEAR([DI Completion Date]) AS yr,
-    COUNT(*) AS records,
-    COUNT([Monthly Trgt Revenue]) AS project_rev,
-    COUNT([Monthly Site Rev]) AS site_rev
-FROM dbo.COPQ_ABL_DATA
-GROUP BY YEAR([DI Completion Date]);
-GO
-
--- 3. Current sales snapshot frequency
-SELECT
-    YEAR([Date]) AS yr,
-    MONTH([Date]) AS mo,
-    COUNT(DISTINCT [Date]) AS snapshots,
-    COUNT(*) AS records
+    CAST([Date] AS DATE) AS dt,
+    COUNT(DISTINCT Project_ID) AS projects,
+    ROUND(SUM(TRY_CAST(
+        Trgt_Prd_Rev AS FLOAT)),0) AS revenue
 FROM dbo.ABL_Sales_Historical_2
-GROUP BY YEAR([Date]), MONTH([Date])
-ORDER BY yr, mo;
+GROUP BY [Date]
+ORDER BY [Date];
 GO
 
--- 4. Identify program view source logic
-SELECT TOP 10
-    LEFT(TRIM(s.value),55) AS sql_line
-FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) = 'vABL_PROG'
-AND (
-       s.value LIKE '%FROM %'
-    OR s.value LIKE '%WHERE %'
-    OR s.value LIKE '%OPENQUERY%'
-);
+-- 2. How many months each project appears
+WITH projects AS (
+    SELECT Project_ID,
+        COUNT(DISTINCT [Date]) AS months
+    FROM dbo.ABL_Sales_Historical_2
+    GROUP BY Project_ID
+)
+SELECT months, COUNT(*) AS projects
+FROM projects
+GROUP BY months
+ORDER BY months;
+GO
+
+-- 3. Compare project IDs against Cognos
+WITH a AS (
+    SELECT DISTINCT Project_ID AS id
+    FROM dbo.ABL_Sales_Historical_2
+    WHERE Project_ID IS NOT NULL
+),
+b AS (
+    SELECT DISTINCT [Project ID] AS id
+    FROM [RSSVAG-DB0262].[NGDS_WS_Supply].
+        [dbo].[Cognos_PRG043T]
+    WHERE [Project ID] IS NOT NULL
+    AND Location <> 'Summary'
+)
+SELECT
+    COUNT(CASE WHEN a.id IS NOT NULL
+        AND b.id IS NOT NULL THEN 1 END) AS matched,
+    COUNT(CASE WHEN b.id IS NULL
+        THEN 1 END) AS only_current,
+    COUNT(CASE WHEN a.id IS NULL
+        THEN 1 END) AS only_cognos
+FROM a
+FULL OUTER JOIN b ON a.id = b.id;
 GO

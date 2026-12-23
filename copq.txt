@@ -1,51 +1,68 @@
--- 1. Nonconformance costs by facility
-SELECT *
-FROM OPENQUERY([YW4-YWVDBEHFARM], '
-SELECT TOP 15
-    LEFT(SITE_NAME,25) AS site,
-    BUSINESS_UNIT AS BU,
-    COUNT(*) AS records,
-    COUNT(COST_OF_QUALITY) AS populated,
-    COUNT(CASE WHEN COST_OF_QUALITY <> 0
-        THEN 1 END) AS nonzero,
-    CAST(MAX(NC_DATE_DIS) AS DATE) AS latest
-FROM DSDataAnalytics_Misc.dbo.NC_NONCONFORM
-GROUP BY SITE_NAME, BUSINESS_UNIT
-ORDER BY nonzero DESC
-');
+-- 1. Identify exact Solumina linked server
+SELECT name, provider, data_source
+FROM sys.servers
+WHERE name LIKE 'WV%';
 GO
 
--- 2. TipQA costs by site
-SELECT *
-FROM OPENQUERY([YW4-YWVDBEHFARM], '
-SELECT TOP 15
-    SITE_CODE,
-    BUSINESS_UNIT AS BU,
-    COUNT(*) AS records,
-    COUNT(COST_OF_QUALITY) AS populated,
-    COUNT(CASE WHEN COST_OF_QUALITY <> 0
-        THEN 1 END) AS nonzero,
-    CAST(MAX(NC_DATE_DIS) AS DATE) AS latest
-FROM DSDataAnalytics_Misc.dbo.NC_TipQA
-GROUP BY SITE_CODE, BUSINESS_UNIT
-ORDER BY nonzero DESC
-');
+-- 2. Find facility-related Solumina fields
+DECLARE @srv sysname, @sql nvarchar(max);
+
+SELECT TOP 1 @srv = name
+FROM sys.servers
+WHERE name LIKE 'WV%'
+AND OBJECT_DEFINITION(
+    OBJECT_ID('dbo.vABL_COPQ')
+) LIKE '%' + name + '%';
+
+SET @sql = N'
+SELECT * FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''
+SELECT TABLE_NAME, COLUMN_NAME
+FROM ALL_TAB_COLUMNS
+WHERE OWNER = ''''SFMFG''''
+AND TABLE_NAME IN (
+    ''''SFQA_DISC_ITEM'''',
+    ''''SFQA_DISC_DESC''''
+)
+AND (
+       COLUMN_NAME LIKE ''''%SITE%''''
+    OR COLUMN_NAME LIKE ''''%PLANT%''''
+    OR COLUMN_NAME LIKE ''''%FACIL%''''
+    OR COLUMN_NAME LIKE ''''%ORG%''''
+    OR COLUMN_NAME LIKE ''''%LOCATION%''''
+)
+AND ROWNUM <= 15
+'')';
+
+EXEC sys.sp_executesql @sql;
 GO
 
--- 3. MES costs by site
-SELECT *
-FROM OPENQUERY([YW4-YWVDBEHFARM], '
-SELECT TOP 15
-    Site,
-    COUNT(*) AS records,
-    COUNT(NULLIF(TRIM(Cost),'''')) AS populated,
-    COUNT(CASE WHEN TRY_CAST(
-        REPLACE(REPLACE(Cost,'','',''''),''$'','''')
-        AS DECIMAL(18,2)) <> 0
-        THEN 1 END) AS nonzero,
-    MAX([Created Date]) AS latest
-FROM DSDataAnalytics_Misc.dbo.NC_MES
-GROUP BY Site
-ORDER BY nonzero DESC
-');
+-- 3. Compare sales table date coverage
+SELECT 'Original' AS src,
+    MIN([Date]) AS earliest,
+    MAX([Date]) AS latest
+FROM dbo.ABL_Sales_Historical
+UNION ALL
+SELECT 'Current',
+    MIN([Date]),
+    MAX([Date])
+FROM dbo.ABL_Sales_Historical_2;
+GO
+
+-- 4. Compare physical table and joined view schemas
+SELECT COLUMN_NAME, TABLE_NAME
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME IN (
+    'COPQ_ABL_DATA',
+    'vABL_COPQ_Join'
+)
+AND COLUMN_NAME IN (
+    SELECT COLUMN_NAME
+    FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_NAME IN (
+        'COPQ_ABL_DATA',
+        'vABL_COPQ_Join'
+    )
+    GROUP BY COLUMN_NAME
+    HAVING COUNT(*) = 1
+);
 GO

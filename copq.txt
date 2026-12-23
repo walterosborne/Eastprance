@@ -1,65 +1,57 @@
--- 1. Exact TipQA connection details
+-- 1. Enterprise TipQA sites
+SELECT TOP 15
+    Site_Code,
+    Plant,
+    COUNT(*) AS records
+FROM [RSSVAG-DB0262].[NGDS_WS_Supply].
+    [dbo].[vTIPQA_TIPQA_ENT_2.0]
+GROUP BY Site_Code, Plant
+ORDER BY records DESC;
+GO
+
+-- 2. OA TipQA sites
+SELECT TOP 15
+    Site_Code,
+    Plant,
+    COUNT(*) AS records
+FROM [RSSVAG-DB0262].[NGDS_WS_Supply].
+    [dbo].[vTIPQA_TIPQA_OA_2.0]
+GROUP BY Site_Code, Plant
+ORDER BY records DESC;
+GO
+
+-- 3. Available cost and business unit fields
 SELECT DISTINCT
-    referenced_server_name AS server_name,
-    referenced_database_name AS db_name,
-    referenced_schema_name AS schema_name,
-    referenced_entity_name AS table_name
-FROM sys.sql_expression_dependencies
-WHERE OBJECT_NAME(referencing_id) = 'Elkton_Scrap'
-AND referenced_entity_name = 'NONCONFORM';
-GO
-
--- 2. Elkton source filters
-SELECT SUBSTRING(
-    definition,
-    CHARINDEX('WHERE',definition),
-    600
-) AS filters
-FROM sys.sql_modules
-WHERE OBJECT_NAME(object_id) = 'Elkton_Scrap';
-GO
-
--- 3. Northridge and test COPQ dependencies
-SELECT *
-FROM OPENQUERY([RSSVAG-DB0262], '
-SELECT DISTINCT
-    o.name,
-    d.referenced_database_name AS db_name,
-    d.referenced_entity_name AS source
-FROM NGDS_WS_Supply.sys.sql_expression_dependencies d
-JOIN NGDS_WS_Supply.sys.objects o
-    ON d.referencing_id = o.object_id
-WHERE o.name IN (''vNorthridge_Scrap'',''vTestCopq'')
-');
-GO
-
--- 4. Available site fields in TipQA views
-SELECT TABLE_NAME, COLUMN_NAME
-FROM [RSSVAG-DB0262].[NGDS_WS_Supply].INFORMATION_SCHEMA.COLUMNS
+    COLUMN_NAME
+FROM [RSSVAG-DB0262].[NGDS_WS_Supply].
+    INFORMATION_SCHEMA.COLUMNS
 WHERE TABLE_NAME LIKE 'vTIPQA%'
 AND (
-       COLUMN_NAME LIKE '%SITE%'
-    OR COLUMN_NAME LIKE '%PLANT%'
-    OR COLUMN_NAME LIKE '%LOCATION%'
-);
+       COLUMN_NAME LIKE '%COST%'
+    OR COLUMN_NAME LIKE '%BUSINESS%'
+    OR COLUMN_NAME LIKE '%DISP%'
+    OR COLUMN_NAME LIKE '%REWORK%'
+    OR COLUMN_NAME LIKE '%SCRAP%'
+)
+ORDER BY COLUMN_NAME;
 GO
 
--- 5. SAP material and sales source logic
+-- 4. Northridge source and filters
 SELECT *
 FROM OPENQUERY([RSSVAG-DB0262], '
-SELECT
-    o.name,
-    LEFT(TRIM(s.value),100) AS sql_line
+SELECT TOP 12
+    LEFT(TRIM(s.value),60) AS sql_line
 FROM NGDS_WS_Supply.sys.sql_modules m
 JOIN NGDS_WS_Supply.sys.objects o
     ON m.object_id = o.object_id
 CROSS APPLY STRING_SPLIT(m.definition, CHAR(10)) s
-WHERE o.name IN (''EPIC_Material_WBS'',''vEPIC_Sales'')
+WHERE o.name = ''vNorthridge_Scrap''
 AND (
        s.value LIKE ''%FROM %''
-    OR s.value LIKE ''%PLANT%''
     OR s.value LIKE ''%WHERE %''
-    OR s.value LIKE ''%PLACEHOLDER%''
+    OR s.value LIKE ''%BUSINESS_UNIT%''
+    OR s.value LIKE ''%SITE_CODE%''
+    OR s.value LIKE ''%COST_OF_QUALITY%''
 )
 ');
 GO

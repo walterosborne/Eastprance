@@ -1,50 +1,36 @@
--- 1. Exact location of each NC source
+-- 1. Verify linked server exists
 SELECT DISTINCT
-    referenced_database_name AS db,
-    referenced_entity_name AS source
+    d.referenced_server_name AS referenced,
+    s.name AS registered
+FROM sys.sql_expression_dependencies d
+LEFT JOIN sys.servers s
+    ON d.referenced_server_name = s.name
+WHERE OBJECT_NAME(d.referencing_id) = 'vNC_Sources'
+AND d.referenced_database_name = 'TipQA_ENT';
+GO
+
+-- 2. Retrieve TipQA fields dynamically
+DECLARE @server sysname, @sql nvarchar(max);
+
+SELECT TOP 1 @server = referenced_server_name
 FROM sys.sql_expression_dependencies
 WHERE OBJECT_NAME(referencing_id) = 'vNC_Sources'
-AND referenced_database_name <> 'TipQA_ENT';
-GO
+AND referenced_database_name = 'TipQA_ENT';
 
--- 2. Relevant MES fields
-SELECT COLUMN_NAME
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = 'CT_MES_IS_TD_NON_CONFORMANCE'
-AND (
-       COLUMN_NAME LIKE '%SITE%'
-    OR COLUMN_NAME LIKE '%LOCATION%'
-    OR COLUMN_NAME LIKE '%COST%'
-    OR COLUMN_NAME LIKE '%PLANT%'
-    OR COLUMN_NAME LIKE '%REWORK%'
-    OR COLUMN_NAME LIKE '%DISP%'
-    OR COLUMN_NAME LIKE '%HOUR%'
-);
-GO
-
--- 3. Available TipQA nonconformance fields
+SET @sql = N'
 SELECT TABLE_NAME, COLUMN_NAME
-FROM [TX22SVDW6013].[TipQA_ENT].INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN ('NONCONFORM','NCLINE','NCLINE_D')
+FROM ' + QUOTENAME(@server) + N'.
+[TipQA_ENT].INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME IN (
+    ''NONCONFORM'',''NCLINE'',''NCLINE_D''
+)
 AND (
-       COLUMN_NAME LIKE '%COST%'
-    OR COLUMN_NAME LIKE '%SITE%'
-    OR COLUMN_NAME LIKE '%BUSINESS_UNIT%'
-    OR COLUMN_NAME LIKE '%DISPOSITION%'
-);
-GO
+       COLUMN_NAME LIKE ''%COST%''
+    OR COLUMN_NAME LIKE ''%SITE%''
+    OR COLUMN_NAME LIKE ''%BUSINESS_UNIT%''
+    OR COLUMN_NAME LIKE ''%DISPOSITION%''
+)';
 
--- 4. Identify NC source object types
-SELECT name, type_desc
-FROM sys.objects
-WHERE name IN ('NC_SAP','NC_Solumina');
-GO
-
--- 5. Find all explicit NC source assignments
-SELECT DISTINCT
-    LEFT(TRIM(s.value),45) AS source_line
-FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) = 'vNC_Sources'
-AND s.value LIKE '%AS %Source%';
+IF EXISTS (SELECT 1 FROM sys.servers WHERE name = @server)
+    EXEC sys.sp_executesql @sql;
 GO

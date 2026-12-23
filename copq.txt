@@ -1,50 +1,50 @@
--- 1. Identify all underlying servers
+-- 1. Exact location of each NC source
 SELECT DISTINCT
-    referenced_server_name AS server_name,
-    referenced_database_name AS db_name
-FROM sys.sql_expression_dependencies
-WHERE OBJECT_NAME(referencing_id) = 'vNC_Sources';
-GO
-
--- 2. Identify non-TipQA sources
-SELECT DISTINCT
+    referenced_database_name AS db,
     referenced_entity_name AS source
 FROM sys.sql_expression_dependencies
 WHERE OBJECT_NAME(referencing_id) = 'vNC_Sources'
-AND ISNULL(referenced_database_name,'') <> 'TipQA_ENT';
+AND referenced_database_name <> 'TipQA_ENT';
 GO
 
--- 3. Identify site and BU restrictions
-SELECT TOP 15
-    LEFT(TRIM(s.value),55) AS sql_line
-FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) = 'vNC_Sources'
+-- 2. Relevant MES fields
+SELECT COLUMN_NAME
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME = 'CT_MES_IS_TD_NON_CONFORMANCE'
 AND (
-       s.value LIKE '%WHERE%'
-    OR s.value LIKE '%BUSINESS_UNIT%'
-    OR s.value LIKE '%SITE_CODE%'
+       COLUMN_NAME LIKE '%SITE%'
+    OR COLUMN_NAME LIKE '%LOCATION%'
+    OR COLUMN_NAME LIKE '%COST%'
+    OR COLUMN_NAME LIKE '%PLANT%'
+    OR COLUMN_NAME LIKE '%REWORK%'
+    OR COLUMN_NAME LIKE '%DISP%'
+    OR COLUMN_NAME LIKE '%HOUR%'
 );
 GO
 
--- 4. Identify source and plant assignments
-SELECT TOP 15
-    LEFT(TRIM(s.value),55) AS sql_line
-FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) = 'vNC_Sources'
+-- 3. Available TipQA nonconformance fields
+SELECT TABLE_NAME, COLUMN_NAME
+FROM [TX22SVDW6013].[TipQA_ENT].INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME IN ('NONCONFORM','NCLINE','NCLINE_D')
 AND (
-       s.value LIKE '%Plant_SAP%'
-    OR s.value LIKE '%AS %Source%'
-    OR s.value LIKE '%UNION%'
+       COLUMN_NAME LIKE '%COST%'
+    OR COLUMN_NAME LIKE '%SITE%'
+    OR COLUMN_NAME LIKE '%BUSINESS_UNIT%'
+    OR COLUMN_NAME LIKE '%DISPOSITION%'
 );
 GO
 
--- 5. Find other manufacturing-related objects
-SELECT TOP 15 name, type_desc
+-- 4. Identify NC source object types
+SELECT name, type_desc
 FROM sys.objects
-WHERE name LIKE '%MES%'
-   OR name LIKE '%NONCONF%'
-   OR name LIKE '%NC_SOURCE%'
-ORDER BY name;
+WHERE name IN ('NC_SAP','NC_Solumina');
+GO
+
+-- 5. Find all explicit NC source assignments
+SELECT DISTINCT
+    LEFT(TRIM(s.value),45) AS source_line
+FROM sys.sql_modules m
+CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
+WHERE OBJECT_NAME(m.object_id) = 'vNC_Sources'
+AND s.value LIKE '%AS %Source%';
 GO

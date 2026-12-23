@@ -1,68 +1,51 @@
--- 1. Identify exact Solumina linked server
-SELECT name, provider, data_source
-FROM sys.servers
-WHERE name LIKE 'WV%';
+-- 1. Confirm raw Solumina data access
+SELECT *
+FROM OPENQUERY([WV01SVDXSLMNADB2], '
+SELECT
+    RESP_LOCATION_ID,
+    REJECT_LOCATION_ID,
+    ucf_disc_item_num2 AS actual_cost
+FROM sfmfg.sfqa_disc_item
+WHERE ROWNUM <= 5
+');
 GO
 
--- 2. Find facility-related Solumina fields
-DECLARE @srv sysname, @sql nvarchar(max);
-
-SELECT TOP 1 @srv = name
-FROM sys.servers
-WHERE name LIKE 'WV%'
-AND OBJECT_DEFINITION(
-    OBJECT_ID('dbo.vABL_COPQ')
-) LIKE '%' + name + '%';
-
-SET @sql = N'
-SELECT * FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''
-SELECT TABLE_NAME, COLUMN_NAME
+-- 2. Find location lookup tables
+SELECT *
+FROM OPENQUERY([WV01SVDXSLMNADB2], '
+SELECT DISTINCT TABLE_NAME
 FROM ALL_TAB_COLUMNS
-WHERE OWNER = ''''SFMFG''''
-AND TABLE_NAME IN (
-    ''''SFQA_DISC_ITEM'''',
-    ''''SFQA_DISC_DESC''''
-)
+WHERE OWNER = ''SFMFG''
+AND COLUMN_NAME = ''LOCATION_ID''
+AND TABLE_NAME LIKE ''%LOC%''
+AND ROWNUM <= 15
+');
+GO
+
+-- 3. Find facility and plant lookup tables
+SELECT *
+FROM OPENQUERY([WV01SVDXSLMNADB2], '
+SELECT TABLE_NAME
+FROM ALL_TABLES
+WHERE OWNER = ''SFMFG''
 AND (
-       COLUMN_NAME LIKE ''''%SITE%''''
-    OR COLUMN_NAME LIKE ''''%PLANT%''''
-    OR COLUMN_NAME LIKE ''''%FACIL%''''
-    OR COLUMN_NAME LIKE ''''%ORG%''''
-    OR COLUMN_NAME LIKE ''''%LOCATION%''''
+    TABLE_NAME LIKE ''%FACILITY%''
+    OR TABLE_NAME LIKE ''%PLANT%''
+    OR TABLE_NAME LIKE ''%SITE%''
 )
 AND ROWNUM <= 15
-'')';
-
-EXEC sys.sp_executesql @sql;
+');
 GO
 
--- 3. Compare sales table date coverage
-SELECT 'Original' AS src,
-    MIN([Date]) AS earliest,
-    MAX([Date]) AS latest
-FROM dbo.ABL_Sales_Historical
-UNION ALL
-SELECT 'Current',
-    MIN([Date]),
-    MAX([Date])
-FROM dbo.ABL_Sales_Historical_2;
-GO
-
--- 4. Compare physical table and joined view schemas
-SELECT COLUMN_NAME, TABLE_NAME
+-- 4. Identify correct sales date fields
+SELECT TABLE_NAME, COLUMN_NAME
 FROM INFORMATION_SCHEMA.COLUMNS
 WHERE TABLE_NAME IN (
-    'COPQ_ABL_DATA',
-    'vABL_COPQ_Join'
+    'ABL_Sales_Historical',
+    'ABL_Sales_Historical_2'
 )
-AND COLUMN_NAME IN (
-    SELECT COLUMN_NAME
-    FROM INFORMATION_SCHEMA.COLUMNS
-    WHERE TABLE_NAME IN (
-        'COPQ_ABL_DATA',
-        'vABL_COPQ_Join'
-    )
-    GROUP BY COLUMN_NAME
-    HAVING COUNT(*) = 1
+AND (
+    COLUMN_NAME LIKE '%DATE%'
+    OR DATA_TYPE LIKE '%date%'
 );
 GO

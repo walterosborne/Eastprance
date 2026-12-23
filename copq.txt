@@ -1,58 +1,52 @@
--- 1. Compare sales history coverage
-SELECT
-    'Original' AS src,
-    MIN(SnapshotDate) AS earliest,
-    MAX(SnapshotDate) AS latest,
-    COUNT(*) AS records
-FROM dbo.ABL_Sales_Historical
-UNION ALL
-SELECT
-    'Current',
-    MIN([Date]),
-    MAX([Date]),
-    COUNT(*)
-FROM dbo.ABL_Sales_Historical_2;
-GO
-
--- 2. ABL program view dependencies
-SELECT DISTINCT
-    OBJECT_NAME(referencing_id) AS view_name,
-    referenced_entity_name AS source
-FROM sys.sql_expression_dependencies
-WHERE OBJECT_NAME(referencing_id)
-    LIKE 'vABL%PROG%';
-GO
-
--- 3. Compare sales table structures
-SELECT
-    COLUMN_NAME,
-    MAX(CASE WHEN TABLE_NAME =
-        'ABL_Sales_Historical'
-        THEN 1 ELSE 0 END) AS original,
-    MAX(CASE WHEN TABLE_NAME =
-        'ABL_Sales_Historical_2'
-        THEN 1 ELSE 0 END) AS current_tbl
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN (
-    'ABL_Sales_Historical',
-    'ABL_Sales_Historical_2'
-)
-GROUP BY COLUMN_NAME
-ORDER BY COLUMN_NAME;
-GO
-
--- 4. Compare joined view to final table
+-- 1. Compare costs through the final table cutoff
 SELECT
     'Joined' AS src,
     COUNT(*) AS records,
-    MAX([DI Completion Date]) AS latest,
-    SUM([Actual Cost]) AS total_cost
+    ROUND(SUM([Actual Cost]),2) AS cost
 FROM dbo.vABL_COPQ_Join
+WHERE [DI Completion Date] <= (
+    SELECT MAX([DI Completion Date])
+    FROM dbo.COPQ_ABL_DATA
+)
 UNION ALL
 SELECT
     'Final',
     COUNT(*),
-    MAX([DI Completion Date]),
-    SUM([Actual Cost])
-FROM dbo.COPQ_ABL_DATA;
+    ROUND(SUM([Actual Cost]),2)
+FROM dbo.COPQ_ABL_DATA
+WHERE [DI Completion Date] IS NOT NULL;
+GO
+
+-- 2. Sales coverage by year in final table
+SELECT
+    YEAR([DI Completion Date]) AS yr,
+    COUNT(*) AS records,
+    COUNT([Monthly Trgt Revenue]) AS project_rev,
+    COUNT([Monthly Site Rev]) AS site_rev
+FROM dbo.COPQ_ABL_DATA
+GROUP BY YEAR([DI Completion Date]);
+GO
+
+-- 3. Current sales snapshot frequency
+SELECT
+    YEAR([Date]) AS yr,
+    MONTH([Date]) AS mo,
+    COUNT(DISTINCT [Date]) AS snapshots,
+    COUNT(*) AS records
+FROM dbo.ABL_Sales_Historical_2
+GROUP BY YEAR([Date]), MONTH([Date])
+ORDER BY yr, mo;
+GO
+
+-- 4. Identify program view source logic
+SELECT TOP 10
+    LEFT(TRIM(s.value),55) AS sql_line
+FROM sys.sql_modules m
+CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
+WHERE OBJECT_NAME(m.object_id) = 'vABL_PROG'
+AND (
+       s.value LIKE '%FROM %'
+    OR s.value LIKE '%WHERE %'
+    OR s.value LIKE '%OPENQUERY%'
+);
 GO

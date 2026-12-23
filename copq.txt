@@ -1,24 +1,24 @@
--- 1. Dependencies of both Elkton views
-SELECT DISTINCT
-    OBJECT_NAME(referencing_id) AS view_name,
-    referenced_entity_name AS source
-FROM sys.sql_expression_dependencies
-WHERE OBJECT_NAME(referencing_id) IN (
-    'vELKTON_COPQ_Join',
-    'vElkton_COPQ_DB'
+-- 1. EPIC cost calculations
+SELECT TOP 15
+    LEFT(TRIM(s.value),60) AS sql_line
+FROM sys.sql_modules m
+CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
+WHERE OBJECT_NAME(m.object_id) = 'EPIC_COPQ'
+AND (
+       s.value LIKE '%cost%'
+    OR s.value LIKE '%rate%'
+    OR s.value LIKE '%hour%'
+    OR s.value LIKE '%value%'
+    OR s.value LIKE '%amount%'
 );
 GO
 
--- 2. Source and join logic
-SELECT
-    OBJECT_NAME(m.object_id) AS view_name,
-    LEFT(TRIM(s.value),50) AS sql_line
+-- 2. EPIC source and join logic
+SELECT TOP 18
+    LEFT(TRIM(s.value),60) AS sql_line
 FROM sys.sql_modules m
 CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) IN (
-    'vELKTON_COPQ_Join',
-    'vElkton_COPQ_DB'
-)
+WHERE OBJECT_NAME(m.object_id) = 'EPIC_COPQ'
 AND (
        s.value LIKE '%FROM %'
     OR s.value LIKE '%JOIN %'
@@ -27,21 +27,48 @@ AND (
 );
 GO
 
--- 3. Compare output column counts
-SELECT TABLE_NAME, COUNT(*) AS columns
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN (
-    'vELKTON_COPQ_Join',
-    'vElkton_COPQ_DB',
-    'COPQ_ELKTON_DATA'
-)
-GROUP BY TABLE_NAME;
+-- 3. Rework calculation logic
+SELECT TOP 15
+    LEFT(TRIM(s.value),60) AS sql_line
+FROM sys.sql_modules m
+CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
+WHERE OBJECT_NAME(m.object_id) = 'EPIC_Rework_Cols'
+AND (
+       s.value LIKE '%cost%'
+    OR s.value LIKE '%rate%'
+    OR s.value LIKE '%hour%'
+    OR s.value LIKE '%actual%'
+    OR s.value LIKE '%*%'
+);
 GO
 
--- 4. Elkton sales history coverage
+-- 4. EPIC sales dependencies on 262
+SELECT *
+FROM OPENQUERY([RSSVAG-DB0262], '
+SELECT DISTINCT
+    o.name AS view_name,
+    d.referenced_entity_name AS source
+FROM NGDS_WS_Supply.sys.sql_expression_dependencies d
+JOIN NGDS_WS_Supply.sys.objects o
+    ON d.referencing_id = o.object_id
+WHERE o.name IN (
+    ''vEPIC_Sales'',
+    ''vEPIC_SAP_Sales_Map''
+)
+');
+GO
+
+-- 5. Final cost and revenue coverage
 SELECT
-    MIN(Last_Update_Dt) AS earliest,
-    MAX(Last_Update_Dt) AS latest,
-    COUNT(*) AS records
-FROM dbo.Elkton_Sales_Historical;
+    YEAR([DI Completion Date]) AS yr,
+    DISP_TYPE,
+    COUNT(*) AS records,
+    COUNT([Actual Cost]) AS costs,
+    COUNT([Monthly Site Rev]) AS sales,
+    ROUND(SUM([Actual Cost]),0) AS total_cost
+FROM dbo.COPQ_EPIC_DATA
+GROUP BY
+    YEAR([DI Completion Date]),
+    DISP_TYPE
+ORDER BY yr, DISP_TYPE;
 GO

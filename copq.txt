@@ -3,8 +3,7 @@ SELECT TOP 15
     Site_Code,
     Plant,
     COUNT(*) AS records
-FROM [RSSVAG-DB0262].[NGDS_WS_Supply].
-    [dbo].[vTIPQA_TIPQA_ENT_2.0]
+FROM dbo.[vTIPQA_TIPQA_ENT_2.0]
 GROUP BY Site_Code, Plant
 ORDER BY records DESC;
 GO
@@ -14,44 +13,7 @@ SELECT TOP 15
     Site_Code,
     Plant,
     COUNT(*) AS records
-FROM [RSSVAG-DB0262].[NGDS_WS_Supply].
-    [dbo].[vTIPQA_TIPQA_OA_2.0]
+FROM dbo.[vTIPQA_TIPQA_OA_2.0]
 GROUP BY Site_Code, Plant
 ORDER BY records DESC;
-GO
-
--- 3. Available cost and business unit fields
-SELECT DISTINCT
-    COLUMN_NAME
-FROM [RSSVAG-DB0262].[NGDS_WS_Supply].
-    INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME LIKE 'vTIPQA%'
-AND (
-       COLUMN_NAME LIKE '%COST%'
-    OR COLUMN_NAME LIKE '%BUSINESS%'
-    OR COLUMN_NAME LIKE '%DISP%'
-    OR COLUMN_NAME LIKE '%REWORK%'
-    OR COLUMN_NAME LIKE '%SCRAP%'
-)
-ORDER BY COLUMN_NAME;
-GO
-
--- 4. Northridge source and filters
-SELECT *
-FROM OPENQUERY([RSSVAG-DB0262], '
-SELECT TOP 12
-    LEFT(TRIM(s.value),60) AS sql_line
-FROM NGDS_WS_Supply.sys.sql_modules m
-JOIN NGDS_WS_Supply.sys.objects o
-    ON m.object_id = o.object_id
-CROSS APPLY STRING_SPLIT(m.definition, CHAR(10)) s
-WHERE o.name = ''vNorthridge_Scrap''
-AND (
-       s.value LIKE ''%FROM %''
-    OR s.value LIKE ''%WHERE %''
-    OR s.value LIKE ''%BUSINESS_UNIT%''
-    OR s.value LIKE ''%SITE_CODE%''
-    OR s.value LIKE ''%COST_OF_QUALITY%''
-)
-');
 GO

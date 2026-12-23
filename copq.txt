@@ -1,60 +1,49 @@
--- 1. Rework calculation inside EPIC_COPQ
-SELECT
-    n.n AS line,
-    SUBSTRING(m.definition,
-        CHARINDEX('rwk1', m.definition)
-        + n.n * 55, 55) AS sql_text
-FROM sys.sql_modules m
-CROSS JOIN (VALUES
-    (0),(1),(2),(3),(4),(5),(6),(7),
-    (8),(9),(10),(11),(12),(13),(14)
-) n(n)
-WHERE OBJECT_NAME(m.object_id) = 'EPIC_COPQ'
-ORDER BY n.n;
-GO
-
--- 2. Rework view output columns
+-- 1. Exact EPIC view output
 SELECT COLUMN_NAME, DATA_TYPE
 FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = 'EPIC_Rework_Cols'
+WHERE TABLE_NAME = 'EPIC_COPQ'
 ORDER BY ORDINAL_POSITION;
 GO
 
--- 3. Rework value distribution
-SELECT
-    CAST(MIN([Actual Cost]) AS FLOAT) AS minimum,
-    CAST(MAX([Actual Cost]) AS FLOAT) AS maximum,
-    ROUND(AVG(CAST([Actual Cost] AS FLOAT)),2) AS average,
-    MIN([DI Completion Date]) AS earliest
+-- 2. Other objects referencing EPIC_COPQ
+SELECT DISTINCT
+    OBJECT_NAME(object_id) AS object_name
+FROM sys.sql_modules
+WHERE definition LIKE '%EPIC_COPQ%'
+   OR definition LIKE '%EPIC_Rework_Cols%'
+   OR definition LIKE '%EPIC_Material_WBS%';
+GO
+
+-- 3. Sample final rework records
+SELECT TOP 10
+    AFFECTED_QTY AS qty,
+    [Actual Cost] AS cost,
+    [Potential Cost] AS potential,
+    [DI Completion Date] AS dt
 FROM dbo.COPQ_EPIC_DATA
-WHERE DISP_TYPE = 'Epic Rwk';
+WHERE DISP_TYPE = 'Epic Rwk'
+ORDER BY [Actual Cost] DESC;
 GO
 
--- 4. Sales mapping view source logic
-SELECT *
-FROM OPENQUERY([RSSVAG-DB0262], '
-SELECT TOP 15
+-- 4. Most common rework cost values
+SELECT TOP 10
+    [Actual Cost] AS cost,
+    COUNT(*) AS records
+FROM dbo.COPQ_EPIC_DATA
+WHERE DISP_TYPE = 'Epic Rwk'
+GROUP BY [Actual Cost]
+ORDER BY records DESC;
+GO
+
+-- 5. EPIC revenue calculation references
+SELECT TOP 12
     LEFT(TRIM(s.value),55) AS sql_line
-FROM NGDS_WS_Supply.sys.sql_modules m
-JOIN NGDS_WS_Supply.sys.objects o
-    ON m.object_id = o.object_id
+FROM sys.sql_modules m
 CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE o.name = ''vEPIC_SAP_Sales_Map''
+WHERE OBJECT_NAME(m.object_id) = 'EPIC_COPQ'
 AND (
-       s.value LIKE ''%FROM %''
-    OR s.value LIKE ''%JOIN %''
-    OR s.value LIKE ''%WHERE %''
-    OR s.value LIKE ''%PLANT%''
-)
-');
-GO
-
--- 5. Compare view and physical table columns
-SELECT TABLE_NAME, COUNT(*) AS columns
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME IN (
-    'EPIC_COPQ',
-    'COPQ_EPIC_DATA'
-)
-GROUP BY TABLE_NAME;
+       s.value LIKE '%revenue%'
+    OR s.value LIKE '%sales%'
+    OR s.value LIKE '%[[]hrs]%'
+);
 GO

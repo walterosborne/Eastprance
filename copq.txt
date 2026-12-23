@@ -1,48 +1,44 @@
--- 1. All site-specific objects
-SELECT name, type_desc
-FROM sys.objects
-WHERE name LIKE '%Elkton%'
-   OR name LIKE '%Northridge%'
-   OR name LIKE '%EPIC%'
-ORDER BY name;
-
--- 2. Complete EPIC dependencies
+-- 1. Confirm upstream Cognos server and database names
 SELECT DISTINCT
+    OBJECT_NAME(referencing_id) AS object_name,
     referenced_server_name AS server_name,
+    referenced_database_name AS db_name,
     referenced_entity_name AS source
 FROM sys.sql_expression_dependencies
-WHERE OBJECT_NAME(referencing_id) = 'EPIC_COPQ';
+WHERE OBJECT_NAME(referencing_id) IN
+    ('ABL_Sales_Update','Elkton_Sales_Update');
 
--- 3. Relevant lines from sales update procedures
+-- 2. Find SRR and quality-related objects
+SELECT name, type_desc
+FROM sys.objects
+WHERE name LIKE '%SRR%'
+   OR name LIKE '%TipQA%'
+   OR name LIKE '%Scrap%'
+   OR name LIKE '%Rework%'
+   OR name LIKE '%Solumina%'
+   OR name LIKE '%SmartMES%'
+ORDER BY name;
+
+-- 3. Identify potential facility fields in Elkton SRR
+SELECT COLUMN_NAME
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME = '1a_Tableau_SRR_Elkton'
+ORDER BY ORDINAL_POSITION;
+
+-- 4. Confirm actual dashboard coverage
 SELECT
-    OBJECT_NAME(m.object_id) AS proc_name,
-    TRIM(s.value) AS sql_line
-FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition, CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) LIKE '%Sales%Update%'
-AND (
-       s.value LIKE '%FROM %'
-    OR s.value LIKE '%WHERE %'
-    OR s.value LIKE '%INSERT %'
-    OR s.value LIKE '%Location%'
-);
+    Site,
+    COUNT(*) AS records,
+    CAST(MIN([DI Completion Date]) AS DATE) AS earliest,
+    CAST(MAX([DI Completion Date]) AS DATE) AS latest,
+    COUNT([Actual Cost]) AS cost_records
+FROM dbo.vABL_COPQ_DB
+GROUP BY Site;
 
--- 4. Compare locations in both ABL sales tables
-SELECT 'Original' AS src, Location, COUNT(*) AS records
-FROM dbo.ABL_Sales_Historical
+-- 5. All locations in upstream ABL Cognos source
+SELECT
+    Location,
+    COUNT(*) AS records
+FROM [RSSVAG-DB0262].[NGDS_WS_Supply].[dbo].[Cognos_PRG043T]
 GROUP BY Location
-UNION ALL
-SELECT 'Current', Location, COUNT(*)
-FROM dbo.ABL_Sales_Historical_2
-GROUP BY Location;
-
--- 5. Scheduled loading jobs
-SELECT DISTINCT
-    j.name,
-    s.subsystem
-FROM msdb.dbo.sysjobs j
-JOIN msdb.dbo.sysjobsteps s ON j.job_id = s.job_id
-WHERE s.command LIKE '%COPQ%'
-   OR s.command LIKE '%Sales%'
-   OR j.name LIKE '%COPQ%'
-   OR j.name LIKE '%Sales%';
+ORDER BY Location;

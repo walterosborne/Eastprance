@@ -1,74 +1,60 @@
--- 1. EPIC cost calculations
-SELECT TOP 15
-    LEFT(TRIM(s.value),60) AS sql_line
+-- 1. Rework calculation inside EPIC_COPQ
+SELECT
+    n.n AS line,
+    SUBSTRING(m.definition,
+        CHARINDEX('rwk1', m.definition)
+        + n.n * 55, 55) AS sql_text
 FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
+CROSS JOIN (VALUES
+    (0),(1),(2),(3),(4),(5),(6),(7),
+    (8),(9),(10),(11),(12),(13),(14)
+) n(n)
 WHERE OBJECT_NAME(m.object_id) = 'EPIC_COPQ'
-AND (
-       s.value LIKE '%cost%'
-    OR s.value LIKE '%rate%'
-    OR s.value LIKE '%hour%'
-    OR s.value LIKE '%value%'
-    OR s.value LIKE '%amount%'
-);
+ORDER BY n.n;
 GO
 
--- 2. EPIC source and join logic
-SELECT TOP 18
-    LEFT(TRIM(s.value),60) AS sql_line
-FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) = 'EPIC_COPQ'
-AND (
-       s.value LIKE '%FROM %'
-    OR s.value LIKE '%JOIN %'
-    OR s.value LIKE '%WHERE %'
-    OR s.value LIKE '%UNION%'
-);
+-- 2. Rework view output columns
+SELECT COLUMN_NAME, DATA_TYPE
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME = 'EPIC_Rework_Cols'
+ORDER BY ORDINAL_POSITION;
 GO
 
--- 3. Rework calculation logic
-SELECT TOP 15
-    LEFT(TRIM(s.value),60) AS sql_line
-FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) = 'EPIC_Rework_Cols'
-AND (
-       s.value LIKE '%cost%'
-    OR s.value LIKE '%rate%'
-    OR s.value LIKE '%hour%'
-    OR s.value LIKE '%actual%'
-    OR s.value LIKE '%*%'
-);
+-- 3. Rework value distribution
+SELECT
+    CAST(MIN([Actual Cost]) AS FLOAT) AS minimum,
+    CAST(MAX([Actual Cost]) AS FLOAT) AS maximum,
+    ROUND(AVG(CAST([Actual Cost] AS FLOAT)),2) AS average,
+    MIN([DI Completion Date]) AS earliest
+FROM dbo.COPQ_EPIC_DATA
+WHERE DISP_TYPE = 'Epic Rwk';
 GO
 
--- 4. EPIC sales dependencies on 262
+-- 4. Sales mapping view source logic
 SELECT *
 FROM OPENQUERY([RSSVAG-DB0262], '
-SELECT DISTINCT
-    o.name AS view_name,
-    d.referenced_entity_name AS source
-FROM NGDS_WS_Supply.sys.sql_expression_dependencies d
+SELECT TOP 15
+    LEFT(TRIM(s.value),55) AS sql_line
+FROM NGDS_WS_Supply.sys.sql_modules m
 JOIN NGDS_WS_Supply.sys.objects o
-    ON d.referencing_id = o.object_id
-WHERE o.name IN (
-    ''vEPIC_Sales'',
-    ''vEPIC_SAP_Sales_Map''
+    ON m.object_id = o.object_id
+CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
+WHERE o.name = ''vEPIC_SAP_Sales_Map''
+AND (
+       s.value LIKE ''%FROM %''
+    OR s.value LIKE ''%JOIN %''
+    OR s.value LIKE ''%WHERE %''
+    OR s.value LIKE ''%PLANT%''
 )
 ');
 GO
 
--- 5. Final cost and revenue coverage
-SELECT
-    YEAR([DI Completion Date]) AS yr,
-    DISP_TYPE,
-    COUNT(*) AS records,
-    COUNT([Actual Cost]) AS costs,
-    COUNT([Monthly Site Rev]) AS sales,
-    ROUND(SUM([Actual Cost]),0) AS total_cost
-FROM dbo.COPQ_EPIC_DATA
-GROUP BY
-    YEAR([DI Completion Date]),
-    DISP_TYPE
-ORDER BY yr, DISP_TYPE;
+-- 5. Compare view and physical table columns
+SELECT TABLE_NAME, COUNT(*) AS columns
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME IN (
+    'EPIC_COPQ',
+    'COPQ_EPIC_DATA'
+)
+GROUP BY TABLE_NAME;
 GO

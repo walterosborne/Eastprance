@@ -1,19 +1,51 @@
--- 1. Enterprise TipQA sites
-SELECT TOP 15
-    Site_Code,
-    Plant,
-    COUNT(*) AS records
-FROM dbo.[vTIPQA_TIPQA_ENT_2.0]
-GROUP BY Site_Code, Plant
-ORDER BY records DESC;
+-- 1. References to final dashboard tables
+SELECT
+    OBJECT_NAME(object_id) AS object_name
+FROM sys.sql_modules
+WHERE definition LIKE '%COPQ_ABL_DATA%'
+   OR definition LIKE '%COPQ_ELKTON_DATA%'
+   OR definition LIKE '%COPQ_EPIC_DATA%'
+   OR definition LIKE '%COPQ_NORTHRIDGE_DATA%';
 GO
 
--- 2. OA TipQA sites
-SELECT TOP 15
-    Site_Code,
+-- 2. Other objects referencing COPQ sources
+SELECT DISTINCT
+    OBJECT_NAME(object_id) AS object_name
+FROM sys.sql_modules
+WHERE definition LIKE '%COST_OF_QUALITY%'
+   OR definition LIKE '%NONCONFORM%'
+   OR definition LIKE '%Elkton_Scrap%'
+   OR definition LIKE '%EPIC_COPQ%'
+   OR definition LIKE '%ABL_Sales_Historical_2%';
+GO
+
+-- 3. Available Cognos program reports
+SELECT name
+FROM sys.objects
+WHERE name LIKE 'Cognos_PRG%'
+ORDER BY name;
+GO
+
+-- 4. EPIC material plant coverage
+SELECT
     Plant,
     COUNT(*) AS records
-FROM dbo.[vTIPQA_TIPQA_OA_2.0]
-GROUP BY Site_Code, Plant
-ORDER BY records DESC;
+FROM dbo.EPIC_Material_WBS
+GROUP BY Plant;
+GO
+
+-- 5. SAP and Cognos location-related fields
+SELECT TOP 20
+    TABLE_NAME,
+    COLUMN_NAME
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE (
+       TABLE_NAME LIKE 'Cognos_PRG%'
+    OR TABLE_NAME LIKE '%EPIC%'
+)
+AND COLUMN_NAME IN (
+    'Location','Site','Plant',
+    'Business_Unit','Facility','WERKS'
+)
+ORDER BY TABLE_NAME;
 GO

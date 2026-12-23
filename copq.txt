@@ -1,56 +1,47 @@
--- 1. What references the Elkton views?
-SELECT
-    OBJECT_NAME(object_id) AS object_name
-FROM sys.sql_modules
-WHERE (
-       definition LIKE '%Elkton_Scrap%'
-    OR definition LIKE '%Elkton_Sales%'
-)
-ORDER BY object_name;
-GO
-
--- 2. Which final columns come from each view?
-SELECT
-    c.COLUMN_NAME AS col,
-    CASE WHEN s.COLUMN_NAME IS NOT NULL
-        THEN 1 ELSE 0 END AS scrap,
-    CASE WHEN r.COLUMN_NAME IS NOT NULL
-        THEN 1 ELSE 0 END AS sales
-FROM INFORMATION_SCHEMA.COLUMNS c
-LEFT JOIN INFORMATION_SCHEMA.COLUMNS s
-    ON c.COLUMN_NAME = s.COLUMN_NAME
-    AND s.TABLE_NAME = 'Elkton_Scrap'
-LEFT JOIN INFORMATION_SCHEMA.COLUMNS r
-    ON c.COLUMN_NAME = r.COLUMN_NAME
-    AND r.TABLE_NAME = 'Elkton_Sales'
-WHERE c.TABLE_NAME = 'COPQ_ELKTON_DATA'
-ORDER BY c.ORDINAL_POSITION;
-GO
-
--- 3. Sales history date fields
-SELECT COLUMN_NAME, DATA_TYPE
-FROM INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = 'Elkton_Sales_Historical'
-AND (
-    COLUMN_NAME LIKE '%Date%'
-    OR DATA_TYPE LIKE '%date%'
+-- 1. Dependencies of both Elkton views
+SELECT DISTINCT
+    OBJECT_NAME(referencing_id) AS view_name,
+    referenced_entity_name AS source
+FROM sys.sql_expression_dependencies
+WHERE OBJECT_NAME(referencing_id) IN (
+    'vELKTON_COPQ_Join',
+    'vElkton_COPQ_DB'
 );
 GO
 
--- 4. Final sales coverage
+-- 2. Source and join logic
 SELECT
-    YEAR([DI Completion Date]) AS yr,
-    COUNT(*) AS records,
-    COUNT([Actual Cost]) AS costs,
-    COUNT([Monthly Site Rev]) AS sales
-FROM dbo.COPQ_ELKTON_DATA
-GROUP BY YEAR([DI Completion Date]);
+    OBJECT_NAME(m.object_id) AS view_name,
+    LEFT(TRIM(s.value),50) AS sql_line
+FROM sys.sql_modules m
+CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
+WHERE OBJECT_NAME(m.object_id) IN (
+    'vELKTON_COPQ_Join',
+    'vElkton_COPQ_DB'
+)
+AND (
+       s.value LIKE '%FROM %'
+    OR s.value LIKE '%JOIN %'
+    OR s.value LIKE '%WHERE %'
+    OR s.value LIKE '%UNION%'
+);
 GO
 
--- 5. Test live TipQA view access
-SELECT TOP 3
-    [Site],
-    [Actual Cost],
-    [DI Completion Date]
-FROM dbo.Elkton_Scrap;
+-- 3. Compare output column counts
+SELECT TABLE_NAME, COUNT(*) AS columns
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME IN (
+    'vELKTON_COPQ_Join',
+    'vElkton_COPQ_DB',
+    'COPQ_ELKTON_DATA'
+)
+GROUP BY TABLE_NAME;
+GO
+
+-- 4. Elkton sales history coverage
+SELECT
+    MIN(Last_Update_Dt) AS earliest,
+    MAX(Last_Update_Dt) AS latest,
+    COUNT(*) AS records
+FROM dbo.Elkton_Sales_Historical;
 GO

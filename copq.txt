@@ -1,65 +1,51 @@
--- 1. TipQA identification fields
-SELECT COLUMN_NAME, DATA_TYPE
-FROM [YW4-YWVDBEHFARM].[DSDataAnalytics_Misc].
-    INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = 'NC_TipQA'
-AND (
-       COLUMN_NAME LIKE '%SITE%'
-    OR COLUMN_NAME LIKE '%BUSINESS%'
-    OR COLUMN_NAME LIKE '%DISP%'
-    OR COLUMN_NAME LIKE '%DATE%'
-    OR COLUMN_NAME LIKE '%LOCATION%'
-    OR COLUMN_NAME = 'COST_OF_QUALITY'
-);
-GO
-
--- 2. MES identification fields
-SELECT COLUMN_NAME, DATA_TYPE
-FROM [YW4-YWVDBEHFARM].[DSDataAnalytics_Misc].
-    INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = 'NC_MES'
-AND (
-       COLUMN_NAME LIKE '%SITE%'
-    OR COLUMN_NAME LIKE '%BUSINESS%'
-    OR COLUMN_NAME LIKE '%DISP%'
-    OR COLUMN_NAME LIKE '%DATE%'
-    OR COLUMN_NAME LIKE '%LOCATION%'
-    OR COLUMN_NAME = 'Cost'
-);
-GO
-
--- 3. Nonconform identification fields
-SELECT COLUMN_NAME, DATA_TYPE
-FROM [YW4-YWVDBEHFARM].[DSDataAnalytics_Misc].
-    INFORMATION_SCHEMA.COLUMNS
-WHERE TABLE_NAME = 'NC_NONCONFORM'
-AND (
-       COLUMN_NAME LIKE '%SITE%'
-    OR COLUMN_NAME LIKE '%BUSINESS%'
-    OR COLUMN_NAME LIKE '%DISP%'
-    OR COLUMN_NAME LIKE '%DATE%'
-    OR COLUMN_NAME = 'COST_OF_QUALITY'
-);
-GO
-
--- 4. COPQ test view dependencies
+-- 1. Nonconformance costs by facility
 SELECT *
 FROM OPENQUERY([YW4-YWVDBEHFARM], '
-SELECT DISTINCT
-    d.referenced_database_name AS db,
-    d.referenced_entity_name AS source
-FROM DSDataAnalytics_Misc.sys.sql_expression_dependencies d
-JOIN DSDataAnalytics_Misc.sys.objects o
-    ON d.referencing_id = o.object_id
-WHERE o.name = ''vCOPQ_Test''
+SELECT TOP 15
+    LEFT(SITE_NAME,25) AS site,
+    BUSINESS_UNIT AS BU,
+    COUNT(*) AS records,
+    COUNT(COST_OF_QUALITY) AS populated,
+    COUNT(CASE WHEN COST_OF_QUALITY <> 0
+        THEN 1 END) AS nonzero,
+    CAST(MAX(NC_DATE_DIS) AS DATE) AS latest
+FROM DSDataAnalytics_Misc.dbo.NC_NONCONFORM
+GROUP BY SITE_NAME, BUSINESS_UNIT
+ORDER BY nonzero DESC
 ');
 GO
 
--- 5. Confirm object types and schemas
-SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE
-FROM [YW4-YWVDBEHFARM].[DSDataAnalytics_Misc].
-    INFORMATION_SCHEMA.TABLES
-WHERE TABLE_NAME IN (
-    'NC_TipQA','NC_NONCONFORM','NC_MES'
-);
+-- 2. TipQA costs by site
+SELECT *
+FROM OPENQUERY([YW4-YWVDBEHFARM], '
+SELECT TOP 15
+    SITE_CODE,
+    BUSINESS_UNIT AS BU,
+    COUNT(*) AS records,
+    COUNT(COST_OF_QUALITY) AS populated,
+    COUNT(CASE WHEN COST_OF_QUALITY <> 0
+        THEN 1 END) AS nonzero,
+    CAST(MAX(NC_DATE_DIS) AS DATE) AS latest
+FROM DSDataAnalytics_Misc.dbo.NC_TipQA
+GROUP BY SITE_CODE, BUSINESS_UNIT
+ORDER BY nonzero DESC
+');
+GO
+
+-- 3. MES costs by site
+SELECT *
+FROM OPENQUERY([YW4-YWVDBEHFARM], '
+SELECT TOP 15
+    Site,
+    COUNT(*) AS records,
+    COUNT(NULLIF(TRIM(Cost),'''')) AS populated,
+    COUNT(CASE WHEN TRY_CAST(
+        REPLACE(REPLACE(Cost,'','',''''),''$'','''')
+        AS DECIMAL(18,2)) <> 0
+        THEN 1 END) AS nonzero,
+    MAX([Created Date]) AS latest
+FROM DSDataAnalytics_Misc.dbo.NC_MES
+GROUP BY Site
+ORDER BY nonzero DESC
+');
 GO

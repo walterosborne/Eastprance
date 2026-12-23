@@ -1,69 +1,47 @@
--- 1. Complete EPIC dependencies
-SELECT DISTINCT
-    OBJECT_NAME(referencing_id) AS view_name,
-    referenced_server_name AS server_name,
-    referenced_entity_name AS source
-FROM sys.sql_expression_dependencies
-WHERE OBJECT_NAME(referencing_id) IN (
-    'vEPIC_COPQ_Join',
-    'vEpic_Sales',
-    'vEpic_Sales_Pre'
-)
-ORDER BY view_name;
+-- 1. Confirm NGFP object types
+SELECT name, type_desc
+FROM sys.objects
+WHERE name LIKE '%EPIC%';
 GO
 
--- 2. Rework cost calculation
-SELECT TOP 15
-    LEFT(TRIM(s.value),60) AS sql_line
-FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) = 'vEPIC_COPQ_Join'
-AND (
-       s.value LIKE '%cost%'
-    OR s.value LIKE '%hrs%'
-    OR s.value LIKE '%rate%'
-    OR s.value LIKE '%32.5%'
-    OR s.value LIKE '%325%'
-    OR s.value LIKE '%*%'
-);
+-- 2. Identify anything loading EPIC_NGFP
+SELECT OBJECT_NAME(object_id) AS object_name
+FROM sys.sql_modules
+WHERE definition LIKE '%EPIC_NGFP%';
 GO
 
--- 3. Join logic
-SELECT TOP 15
-    LEFT(TRIM(s.value),60) AS sql_line
-FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) = 'vEPIC_COPQ_Join'
-AND (
-       s.value LIKE '%FROM %'
-    OR s.value LIKE '%JOIN %'
-    OR s.value LIKE '%WHERE %'
-);
-GO
-
--- 4. Sales extraction logic
-SELECT TOP 15
-    OBJECT_NAME(m.object_id) AS view_name,
-    LEFT(TRIM(s.value),50) AS sql_line
-FROM sys.sql_modules m
-CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
-WHERE OBJECT_NAME(m.object_id) IN (
-    'vEpic_Sales','vEpic_Sales_Pre'
-)
-AND (
-       s.value LIKE '%FROM %'
-    OR s.value LIKE '%JOIN %'
-    OR s.value LIKE '%OPENQUERY%'
-    OR s.value LIKE '%PLANT%'
-);
-GO
-
--- 5. Compare joined view and final table
+-- 3. Compare NGFP table and view columns
 SELECT TABLE_NAME, COUNT(*) AS columns
 FROM INFORMATION_SCHEMA.COLUMNS
 WHERE TABLE_NAME IN (
-    'vEPIC_COPQ_Join',
-    'COPQ_EPIC_DATA'
+    'EPIC_NGFP',
+    'vEpic_Sales_Pre'
+)
+GROUP BY TABLE_NAME;
+GO
+
+-- 4. Identify NGFP financial filters
+SELECT TOP 15
+    LEFT(TRIM(s.value),60) AS sql_line
+FROM sys.sql_modules m
+CROSS APPLY STRING_SPLIT(m.definition,CHAR(10)) s
+WHERE OBJECT_NAME(m.object_id) = 'vEpic_Sales_Pre'
+AND (
+       s.value LIKE '%WHERE%'
+    OR s.value LIKE '%Revenue%'
+    OR s.value LIKE '%Sales%'
+    OR s.value LIKE '%Plant%'
+    OR s.value LIKE '%Actual%'
+);
+GO
+
+-- 5. Compare SAP mapping table/view schemas
+SELECT TABLE_NAME, COUNT(*) AS columns
+FROM [RSSVAG-DB0262].[NGDS_WS_Supply].
+    INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_NAME IN (
+    'EPIC_SAP_Sales_Map',
+    'vEPIC_SAP_Sales_Map'
 )
 GROUP BY TABLE_NAME;
 GO

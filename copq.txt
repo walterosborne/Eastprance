@@ -1,60 +1,58 @@
--- 1. Overall Solumina location coverage
-SELECT *
-FROM OPENQUERY([WV01SVDXSLMNADB2], '
+-- 1. Compare sales history coverage
 SELECT
-    COUNT(*) AS records,
-    COUNT(DISTINCT RESP_LOCATION_ID) AS resp_locs,
-    COUNT(DISTINCT REJECT_LOCATION_ID) AS reject_locs,
-    COUNT(ucf_disc_item_num2) AS populated_cost
-FROM sfmfg.sfqa_disc_item
-');
-GO
-
--- 2. Most common rejection locations
-SELECT *
-FROM OPENQUERY([WV01SVDXSLMNADB2], '
-SELECT *
-FROM (
-    SELECT
-        SUBSTR(REJECT_LOCATION_ID,-10) AS loc,
-        COUNT(*) AS records,
-        COUNT(ucf_disc_item_num2) AS costs
-    FROM sfmfg.sfqa_disc_item
-    GROUP BY REJECT_LOCATION_ID
-    ORDER BY COUNT(*) DESC
-)
-WHERE ROWNUM <= 10
-');
-GO
-
--- 3. Find location foreign key relationships
-SELECT *
-FROM OPENQUERY([WV01SVDXSLMNADB2], '
+    'Original' AS src,
+    MIN(SnapshotDate) AS earliest,
+    MAX(SnapshotDate) AS latest,
+    COUNT(*) AS records
+FROM dbo.ABL_Sales_Historical
+UNION ALL
 SELECT
-    c.COLUMN_NAME,
-    p.TABLE_NAME AS parent_table
-FROM ALL_CONS_COLUMNS c
-JOIN ALL_CONSTRAINTS f
-    ON c.OWNER = f.OWNER
-    AND c.CONSTRAINT_NAME = f.CONSTRAINT_NAME
-JOIN ALL_CONSTRAINTS p
-    ON f.R_OWNER = p.OWNER
-    AND f.R_CONSTRAINT_NAME = p.CONSTRAINT_NAME
-WHERE c.OWNER = ''SFMFG''
-AND c.TABLE_NAME = ''SFQA_DISC_ITEM''
-AND c.COLUMN_NAME LIKE ''%LOCATION%''
-');
+    'Current',
+    MIN([Date]),
+    MAX([Date]),
+    COUNT(*)
+FROM dbo.ABL_Sales_Historical_2;
 GO
 
--- 4. Correct ABL sales date fields
-SELECT TABLE_NAME, COLUMN_NAME
+-- 2. ABL program view dependencies
+SELECT DISTINCT
+    OBJECT_NAME(referencing_id) AS view_name,
+    referenced_entity_name AS source
+FROM sys.sql_expression_dependencies
+WHERE OBJECT_NAME(referencing_id)
+    LIKE 'vABL%PROG%';
+GO
+
+-- 3. Compare sales table structures
+SELECT
+    COLUMN_NAME,
+    MAX(CASE WHEN TABLE_NAME =
+        'ABL_Sales_Historical'
+        THEN 1 ELSE 0 END) AS original,
+    MAX(CASE WHEN TABLE_NAME =
+        'ABL_Sales_Historical_2'
+        THEN 1 ELSE 0 END) AS current_tbl
 FROM INFORMATION_SCHEMA.COLUMNS
 WHERE TABLE_NAME IN (
     'ABL_Sales_Historical',
     'ABL_Sales_Historical_2'
 )
-AND (
-    COLUMN_NAME LIKE '%DATE%'
-    OR DATA_TYPE LIKE '%date%'
-);
+GROUP BY COLUMN_NAME
+ORDER BY COLUMN_NAME;
+GO
+
+-- 4. Compare joined view to final table
+SELECT
+    'Joined' AS src,
+    COUNT(*) AS records,
+    MAX([DI Completion Date]) AS latest,
+    SUM([Actual Cost]) AS total_cost
+FROM dbo.vABL_COPQ_Join
+UNION ALL
+SELECT
+    'Final',
+    COUNT(*),
+    MAX([DI Completion Date]),
+    SUM([Actual Cost])
+FROM dbo.COPQ_ABL_DATA;
 GO

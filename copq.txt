@@ -1,20 +1,15 @@
--- 1. All sites in the underlying TipQA database
-DECLARE @server sysname, @sql nvarchar(max);
-
-SELECT TOP 1 @server = referenced_server_name
+-- 1. Exact TipQA connection details
+SELECT DISTINCT
+    referenced_server_name AS server_name,
+    referenced_database_name AS db_name,
+    referenced_schema_name AS schema_name,
+    referenced_entity_name AS table_name
 FROM sys.sql_expression_dependencies
 WHERE OBJECT_NAME(referencing_id) = 'Elkton_Scrap'
 AND referenced_entity_name = 'NONCONFORM';
+GO
 
-SET @sql = N'
-SELECT SITE_CODE, COUNT(*) AS records
-FROM ' + QUOTENAME(@server) + N'.TipQA_ENT.dbo.NONCONFORM
-GROUP BY SITE_CODE
-ORDER BY records DESC';
-
-EXEC sys.sp_executesql @sql;
-
--- 2. Actual WHERE clause in Elkton_Scrap
+-- 2. Elkton source filters
 SELECT SUBSTRING(
     definition,
     CHARINDEX('WHERE',definition),
@@ -22,6 +17,7 @@ SELECT SUBSTRING(
 ) AS filters
 FROM sys.sql_modules
 WHERE OBJECT_NAME(object_id) = 'Elkton_Scrap';
+GO
 
 -- 3. Northridge and test COPQ dependencies
 SELECT *
@@ -35,8 +31,9 @@ JOIN NGDS_WS_Supply.sys.objects o
     ON d.referencing_id = o.object_id
 WHERE o.name IN (''vNorthridge_Scrap'',''vTestCopq'')
 ');
+GO
 
--- 4. Site-related columns in upstream TipQA views
+-- 4. Available site fields in TipQA views
 SELECT TABLE_NAME, COLUMN_NAME
 FROM [RSSVAG-DB0262].[NGDS_WS_Supply].INFORMATION_SCHEMA.COLUMNS
 WHERE TABLE_NAME LIKE 'vTIPQA%'
@@ -45,8 +42,9 @@ AND (
     OR COLUMN_NAME LIKE '%PLANT%'
     OR COLUMN_NAME LIKE '%LOCATION%'
 );
+GO
 
--- 5. SAP material and sales source definitions
+-- 5. SAP material and sales source logic
 SELECT *
 FROM OPENQUERY([RSSVAG-DB0262], '
 SELECT
@@ -64,3 +62,4 @@ AND (
     OR s.value LIKE ''%PLACEHOLDER%''
 )
 ');
+GO

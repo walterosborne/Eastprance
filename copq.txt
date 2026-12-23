@@ -1,43 +1,52 @@
--- 1. Confirm raw Solumina data access
+-- 1. Overall Solumina location coverage
 SELECT *
 FROM OPENQUERY([WV01SVDXSLMNADB2], '
 SELECT
-    RESP_LOCATION_ID,
-    REJECT_LOCATION_ID,
-    ucf_disc_item_num2 AS actual_cost
+    COUNT(*) AS records,
+    COUNT(DISTINCT RESP_LOCATION_ID) AS resp_locs,
+    COUNT(DISTINCT REJECT_LOCATION_ID) AS reject_locs,
+    COUNT(ucf_disc_item_num2) AS populated_cost
 FROM sfmfg.sfqa_disc_item
-WHERE ROWNUM <= 5
 ');
 GO
 
--- 2. Find location lookup tables
+-- 2. Most common rejection locations
 SELECT *
 FROM OPENQUERY([WV01SVDXSLMNADB2], '
-SELECT DISTINCT TABLE_NAME
-FROM ALL_TAB_COLUMNS
-WHERE OWNER = ''SFMFG''
-AND COLUMN_NAME = ''LOCATION_ID''
-AND TABLE_NAME LIKE ''%LOC%''
-AND ROWNUM <= 15
-');
-GO
-
--- 3. Find facility and plant lookup tables
 SELECT *
-FROM OPENQUERY([WV01SVDXSLMNADB2], '
-SELECT TABLE_NAME
-FROM ALL_TABLES
-WHERE OWNER = ''SFMFG''
-AND (
-    TABLE_NAME LIKE ''%FACILITY%''
-    OR TABLE_NAME LIKE ''%PLANT%''
-    OR TABLE_NAME LIKE ''%SITE%''
+FROM (
+    SELECT
+        SUBSTR(REJECT_LOCATION_ID,-10) AS loc,
+        COUNT(*) AS records,
+        COUNT(ucf_disc_item_num2) AS costs
+    FROM sfmfg.sfqa_disc_item
+    GROUP BY REJECT_LOCATION_ID
+    ORDER BY COUNT(*) DESC
 )
-AND ROWNUM <= 15
+WHERE ROWNUM <= 10
 ');
 GO
 
--- 4. Identify correct sales date fields
+-- 3. Find location foreign key relationships
+SELECT *
+FROM OPENQUERY([WV01SVDXSLMNADB2], '
+SELECT
+    c.COLUMN_NAME,
+    p.TABLE_NAME AS parent_table
+FROM ALL_CONS_COLUMNS c
+JOIN ALL_CONSTRAINTS f
+    ON c.OWNER = f.OWNER
+    AND c.CONSTRAINT_NAME = f.CONSTRAINT_NAME
+JOIN ALL_CONSTRAINTS p
+    ON f.R_OWNER = p.OWNER
+    AND f.R_CONSTRAINT_NAME = p.CONSTRAINT_NAME
+WHERE c.OWNER = ''SFMFG''
+AND c.TABLE_NAME = ''SFQA_DISC_ITEM''
+AND c.COLUMN_NAME LIKE ''%LOCATION%''
+');
+GO
+
+-- 4. Correct ABL sales date fields
 SELECT TABLE_NAME, COLUMN_NAME
 FROM INFORMATION_SCHEMA.COLUMNS
 WHERE TABLE_NAME IN (
